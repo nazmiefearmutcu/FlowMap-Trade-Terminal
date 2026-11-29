@@ -8,7 +8,7 @@ test('inside quotes and tape keep exchange precision with grouped depth', async 
       subscription: { market: 'binance-spot', symbol: 'BTCUSDT', mode: 'live' }, gridEpoch: 1,
       epochs: new Map([[1, { epoch: 1, tick: .01, tick_multiple: 50, dt_ns: 250000000, p0: 85600, rows: 256 }]]) });
   });
-  await expect(page.getByTestId('venue')).toContainText('BTCUSDT');
+  await expect(page.getByTestId('symbol-search-trigger')).toContainText('BTCUSDT');
   await page.evaluate(() => {
     const b = window.__flowmapLive!.bookStore;
     b.ingestForTest({ type: 6, ts_ns: 10n, bid_px: 85636.92, bid_sz: 1.25, ask_px: 85636.93, ask_sz: 2.5 } as never);
@@ -45,7 +45,7 @@ test('the terminal restores the selected instrument on reload', async ({ page })
   await page.goto('/?spy=1');
   await page.evaluate(() => localStorage.setItem('flowmap.active-symbol.v1', JSON.stringify({ market: 'binance-spot', symbol: 'RUNEUSDT' })));
   await page.reload();
-  await expect(page.getByTestId('venue')).toContainText('RUNEUSDT', { timeout: 30_000 });
+  await expect(page.getByTestId('symbol-search-trigger')).toContainText('RUNEUSDT', { timeout: 30_000 });
   await page.waitForFunction(() => (window as unknown as { __flowmapControls?: Array<{ type: number }> }).__flowmapControls?.some(m => m.type === 64));
   const first = await page.evaluate(() => (window as unknown as { __flowmapControls: Array<{ type: number; market?: string; symbol?: string }> }).__flowmapControls.find(m => m.type === 64));
   expect(first?.market).toBe('binance-spot');

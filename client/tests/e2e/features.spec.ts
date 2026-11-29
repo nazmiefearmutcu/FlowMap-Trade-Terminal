@@ -517,7 +517,9 @@ test('watchlist: add current, click a second row switches the subscription', asy
   await expect
     .poll(async () => (await storeSubscription(page))?.symbol, { timeout: 15_000 })
     .toBe('BTCUSDT');
-  await expect(page.locator('[data-testid="venue"]')).toContainText('BTCUSDT');
+  // The venue pill is off by default (Settings > Display); the search trigger always names
+  // the instrument on the chart.
+  await expect(page.locator('[data-testid="symbol-search-trigger"]')).toContainText('BTCUSDT');
 
   // Clean up the watched key (fresh contexts get their own storage anyway).
   await page.evaluate(() => localStorage.removeItem('flowmap.watchlist.v1'));

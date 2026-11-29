@@ -96,7 +96,9 @@ test('shell renders as a trading terminal + screenshot', async ({ page }) => {
   // Search is a centred palette now: the top bar shows a trigger; the input
   // exists once the palette is opened.
   await expect(page.locator('[data-testid="symbol-search-trigger"]')).toBeVisible();
-  await expect(page.locator('[data-testid="venue"]')).toContainText('Sim');
+  // The venue pill is off by default (Settings > Display); the search trigger names the
+  // instrument on the chart.
+  await expect(page.locator('[data-testid="symbol-search-trigger"]')).toContainText('SIM-DEMO');
   await expect(page.locator('[data-testid="capability-badges"]')).toBeVisible();
   await expect(page.locator('[data-testid="mode-toggle"]')).toBeVisible();
   await expect(page.locator('[data-testid="clock"]')).toBeVisible();

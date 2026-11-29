@@ -130,11 +130,11 @@ test('overlays render over the heatmap, locked to the camera', async ({ page }) 
       return [
         { name: 'buy', x: buyPos.x, y: buyPos.y, kind: 'teal' },
         { name: 'sell', x: sellPos.x, y: sellPos.y, kind: 'red' },
-        // Sample the full-width BBO lines near the left edge, where the (now much
-        // larger, deliberately prominent) trade bubbles — which cluster mid-chart —
-        // don't occlude them. Occlusion by a big print is expected in normal use.
-        { name: 'bbo-bid', x: cssW * 0.12, y: bidY, kind: 'teal' },
-        { name: 'bbo-ask', x: cssW * 0.12, y: askY, kind: 'red' },
+        // The touch lines are deliberately subtle (1 px at 45 %); each side's full-strength
+        // mark is its 22 px anchor at the right edge of the chart (bbo.ts), sampled at its
+        // centre. The price badges beside it are drawn on the text layer, not on this canvas.
+        { name: 'bbo-bid', x: cssW - 11, y: bidY, kind: 'teal' },
+        { name: 'bbo-ask', x: cssW - 11, y: askY, kind: 'red' },
         { name: 'vwap', x: cssW * 0.12, y: vwapY, kind: 'violet' },
         { name: 'liquidation', x: liqPos.x, y: liqPos.y, kind: 'orange' },
       ] as Probe[];
