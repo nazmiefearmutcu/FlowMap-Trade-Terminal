@@ -73,7 +73,7 @@
   --shadow-drop: 0 2px 6px rgba(0, 0, 0, 0.4), 0 18px 48px rgba(0, 0, 0, 0.5);
   --t-fast: 0.15s cubic-bezier(0.25, 0.1, 0.25, 1);
   --t-med: 0.22s cubic-bezier(0.25, 0.1, 0.25, 1);
-  --topbar-h: 44px;
+  --topbar-h: 38px;
   --timeline-h: 66px;
   --rail-w: 260px;
   --price-axis-w: 62px;
@@ -163,7 +163,7 @@
   --shadow-drop: 0 2px 6px rgba(60, 40, 10, 0.14), 0 18px 48px rgba(60, 40, 10, 0.22);
   --t-fast: 0.15s cubic-bezier(0.25, 0.1, 0.25, 1);
   --t-med: 0.22s cubic-bezier(0.25, 0.1, 0.25, 1);
-  --topbar-h: 44px;
+  --topbar-h: 38px;
   --timeline-h: 66px;
   --rail-w: 260px;
   --price-axis-w: 62px;
@@ -253,7 +253,7 @@
   --shadow-drop: 0 2px 6px rgba(20, 20, 20, 0.12), 0 18px 48px rgba(20, 20, 20, 0.2);
   --t-fast: 0.15s cubic-bezier(0.25, 0.1, 0.25, 1);
   --t-med: 0.22s cubic-bezier(0.25, 0.1, 0.25, 1);
-  --topbar-h: 44px;
+  --topbar-h: 38px;
   --timeline-h: 66px;
   --rail-w: 260px;
   --price-axis-w: 62px;
@@ -343,7 +343,7 @@
   --shadow-drop: 0 2px 6px rgba(0, 0, 0, 0.4), 0 18px 48px rgba(0, 0, 0, 0.5);
   --t-fast: 0.15s cubic-bezier(0.25, 0.1, 0.25, 1);
   --t-med: 0.22s cubic-bezier(0.25, 0.1, 0.25, 1);
-  --topbar-h: 44px;
+  --topbar-h: 38px;
   --timeline-h: 66px;
   --rail-w: 260px;
   --price-axis-w: 62px;
@@ -433,7 +433,7 @@
   --shadow-drop: 0 2px 6px rgba(0, 0, 0, 0.4), 0 18px 48px rgba(0, 0, 0, 0.5);
   --t-fast: 0.15s cubic-bezier(0.25, 0.1, 0.25, 1);
   --t-med: 0.22s cubic-bezier(0.25, 0.1, 0.25, 1);
-  --topbar-h: 44px;
+  --topbar-h: 38px;
   --timeline-h: 66px;
   --rail-w: 260px;
   --price-axis-w: 62px;
@@ -523,7 +523,7 @@
   --shadow-drop: 0 2px 6px rgba(10, 40, 70, 0.14), 0 18px 48px rgba(10, 40, 70, 0.22);
   --t-fast: 0.15s cubic-bezier(0.25, 0.1, 0.25, 1);
   --t-med: 0.22s cubic-bezier(0.25, 0.1, 0.25, 1);
-  --topbar-h: 44px;
+  --topbar-h: 38px;
   --timeline-h: 66px;
   --rail-w: 260px;
   --price-axis-w: 62px;
@@ -613,7 +613,7 @@
   --shadow-drop: 0 2px 6px rgba(0, 0, 0, 0.4), 0 18px 48px rgba(0, 0, 0, 0.5);
   --t-fast: 0.15s cubic-bezier(0.25, 0.1, 0.25, 1);
   --t-med: 0.22s cubic-bezier(0.25, 0.1, 0.25, 1);
-  --topbar-h: 44px;
+  --topbar-h: 38px;
   --timeline-h: 66px;
   --rail-w: 260px;
   --price-axis-w: 62px;

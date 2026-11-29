@@ -37,9 +37,20 @@ interface SettingsDrawerProps {
   onClose: () => void;
   /** Opens the About and legal dialog. Omitted: the entry is not shown. */
   onOpenAbout?: () => void;
+  activeMarket?: string;
+  activeSymbol?: string;
+  onSelectSymbol?: (market: string, symbol: string) => void;
 }
 
-export function SettingsDrawer({ settings, onChange, onClose, onOpenAbout }: SettingsDrawerProps): JSX.Element {
+export function SettingsDrawer({
+  settings,
+  onChange,
+  onClose,
+  onOpenAbout,
+  activeMarket,
+  activeSymbol,
+  onSelectSymbol,
+}: SettingsDrawerProps): JSX.Element {
   const t = useT(); // re-renders on locale change
   const { theme, setTheme } = useTheme();
   const depthTier = useFlowMapStore((s) => s.capability?.depth);
@@ -217,7 +228,13 @@ export function SettingsDrawer({ settings, onChange, onClose, onOpenAbout }: Set
 
           <SettingsTradesSection settings={settings} onChange={onChange} />
 
-          <SettingsViewSection settings={settings} onChange={onChange} />
+          <SettingsViewSection
+            settings={settings}
+            onChange={onChange}
+            activeMarket={activeMarket}
+            activeSymbol={activeSymbol}
+            onSelectSymbol={onSelectSymbol}
+          />
 
           <SettingsOverlaysSection settings={settings} onChange={onChange} />
 

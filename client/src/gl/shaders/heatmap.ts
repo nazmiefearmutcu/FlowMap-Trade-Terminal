@@ -82,41 +82,15 @@ uniform int u_residentNewest;
 // then divided by the normalization percentile to land in ~[0,1].
 uniform float u_decodeScale;
 uniform float u_norm;
-// Perceptual display curve. Order-flow density is heavy-tailed, so a
-// LINEAR map against the p99 white-point crushes ~99% of levels into the near-
-// black floor and the field reads as black-with-walls. u_gamma < 1 (≈0.45)
-// raises the mids while fixing the black + white endpoints (pow(0)=0, pow(1)=1),
-// so the continuous thermal field becomes legible. One ALU op, uniform-only —
-// no per-column CPU cost, the O(1)-in-history invariant is untouched.
+// Perceptual display curve: heavy-tailed order-flow density uses u_gamma < 1 to lift mids while keeping 0..1 endpoints.
 uniform float u_gamma;
 
-// Two-segment transfer curve (Bookmap-class overhaul; low-span calibrated
-// against a dark-field regression). u_knee is the
-// CPU's clamp(kneeNorm / white, 0.05, 0.95) — the fraction of u_norm where the
-// curve switches from the below-knee gamma lift to the above-knee log
-// compression. u_lowSpan fixes the output share the BELOW-knee segment owns
-// (TRANSFER_LOW_SPAN, 0.85): letting it end at k (the original formula)
-// capped ~97% of active cells at LUT <= k*255 on heavy-tailed books and
-// rendered the field black. u_logScale is the fixed module constant
-// TRANSFER_LOG_SCALE. Endpoints stay exact: f(0) = 0, f(1) = 1 (LUT 255).
+// Two-segment transfer curve: below u_knee uses u_gamma lift to u_lowSpan (TRANSFER_LOW_SPAN, 0.85); above compresses log via u_logScale.
 uniform float u_knee;
 uniform float u_logScale;
 uniform float u_lowSpan;
 
-// Black point ("Tolerance"). Density below u_floor collapses to LUT entry 0 —
-// bit-identical to what background() returns — so small resting size falls back
-// to background instead of painting, and only liquidity worth reading survives.
-// The survivors are RE-EXPANDED by u_floorScale (= 1/(1-u_floor), precomputed on
-// the CPU) so the white point still lands on the viewport percentile rather than
-// dimming as the floor rises: both endpoints stay fixed, which is the promise the
-// gamma curve below also keeps. At u_floor == 0 this is algebraically and
-// numerically the identity, so every existing pixel spec is untouched.
-//
-// Ordinary views receive u_floor scaled by the frame's nRowTaps * blk;
-// projected views receive the raw floor and apply each pixel's local footprint.
-// intensity SUMS rows and only divides the COLUMN dimension
-// by blk, so t grows with price zoom-out; an unscaled floor would silently mean
-// something different at every zoom level.
+// Black point ("Tolerance"): collapses densities below u_floor to background and re-expands by u_floorScale.
 uniform float u_floor;
 uniform float u_floorScale;
 
@@ -537,11 +511,34 @@ vec2 projectedDensity(int col, float priceDelta, int timeLevel, out int columnBl
   }
   int firstRow = max(0, first * rowBlock);
   int lastRow = min(u_rows, (first + taps) * rowBlock);
-  float span = nativeSpan(float(firstRow) - 0.5, float(lastRow) - 0.5, core, wings);
-  vec2 mass = columnBlock == 1 ? projectedNativeRows(col, first, taps, rowLevel)
-    : projectedRows(col, first, taps, rowLevel, timeLevel);
-  // Keep wide recorded buckets honest. They have no fine price resolution;
-  // do not present uncertain hundreds-of-dollar intervals as hot fine walls.
+  float span;
+  vec2 mass;
+  if (columnBlock == 1 && u_pixelMode == 0 && footprint > 1.0 && (rowLevel == 0 || (rowLevel == 1 && u_rowMipUsable == 1))) {
+    float loR = max(-0.5, row - 0.5 * footprint);
+    float hiR = min(float(u_rows) - 0.5, row + 0.5 * footprint);
+    span = nativeSpan(loR, hiR, core, wings);
+    int slot = col % u_capacityCols; int layer = slot / u_colsPerTile; int x = slot % u_colsPerTile;
+    mass = vec2(0.0);
+    if (rowLevel == 0) {
+      int y0 = max(0, int(floor(loR + 0.5))); int y1 = min(u_rows - 1, int(floor(hiR + 0.5)));
+      for (int j = 0; j < 5; j++) {
+        int y = y0 + j; if (y > y1) break;
+        float cov = clamp(min(hiR, float(y) + 0.5) - max(loR, float(y) - 0.5), 0.0, 1.0);
+        if (cov > 0.0) mass += texelFetch(u_tiles, ivec3(x, y, layer), 0).rg * cov;
+      }
+    } else {
+      int y0 = max(0, int(floor((loR + 0.5) * 0.25))); int y1 = min(u_rows / 4 - 1, int(floor((hiR + 0.5) * 0.25)));
+      for (int j = 0; j < 5; j++) {
+        int y = y0 + j; if (y > y1) break;
+        float cov = clamp(min(hiR, float(y) * 4.0 + 3.5) - max(loR, float(y) * 4.0 - 0.5), 0.0, 4.0) * 0.25;
+        if (cov > 0.0) mass += texelFetch(u_rowMip1, ivec3(x, y, layer), 0).rg * cov;
+      }
+    }
+  } else {
+    span = nativeSpan(float(firstRow) - 0.5, float(lastRow) - 0.5, core, wings);
+    mass = columnBlock == 1 ? projectedNativeRows(col, first, taps, rowLevel)
+      : projectedRows(col, first, taps, rowLevel, timeLevel);
+  }
   float sourceWidth = width;
   if (u_resolutionEnabled == 1) {
     int slot = col % u_capacityCols;
@@ -549,8 +546,6 @@ vec2 projectedDensity(int col, float priceDelta, int timeLevel, out int columnBl
     vec4 header = texelFetch(u_resolution, ivec2(x, slot / u_colsPerTile), 0);
     int offset = int(header.x);
     int count = int(header.y);
-    // Atlas intervals are sorted and disjoint. A price touches at most one;
-    // logarithmic lookup keeps thousands of intervals off the frame budget.
     int low = 0;
     int high = count;
     while (low < high) {
@@ -588,15 +583,17 @@ vec2 projectedSample(float colf, float price, out float confidence) {
     confidence /= max(weight, 1.0);
     return total / max(weight, 1.0);
   }
+  int prevC = -2147483647; vec2 cachedVal = vec2(0.0); float cachedQ = 1.0;
   for (int k = 0; k < 9; k++) {
     if (k >= u_smoothTaps) break;
     float colAt = colf + u_smoothOffsets[k];
     if (colAt < float(u_validFrom) || colAt > float(u_residentNewest + 1)) continue;
     int c = clamp(int(floor(colAt)), u_validFrom, u_residentNewest);
-    int block; float quality;
-    total += projectedDensity(c, price, 0, block, quality) * u_smoothWeights[k];
-    confidence += quality * u_smoothWeights[k];
-    weight += u_smoothWeights[k];
+    if (c != prevC) { int block; cachedVal = projectedDensity(c, price, 0, block, cachedQ); prevC = c; }
+    float w = u_smoothWeights[k];
+    total += cachedVal * w;
+    confidence += cachedQ * w;
+    weight += w;
   }
   confidence /= max(weight, 0.0001);
   return total / max(weight, 0.0001);

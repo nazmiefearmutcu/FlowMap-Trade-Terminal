@@ -10,6 +10,7 @@ import msgspec
 import numpy as np
 
 from flowmap_server.core.grid import FinalizedColumn
+from flowmap_server.core.microstructure import MicrostructureConfig, MicrostructureDetector
 from flowmap_server.core.session_common import SESSION_LOGGER
 from flowmap_server.feeds.base import BookState
 from flowmap_server.feeds.replay import ReplayFeed
@@ -20,6 +21,51 @@ logger = logging.getLogger(SESSION_LOGGER)
 
 class BookMixin:
     """Book path: finalized and partial column emission from the feed."""
+
+    def _init_microstructure(self) -> None:
+        self._microstructure: MicrostructureDetector | None = None
+        if isinstance(self._feed, ReplayFeed) or getattr(self._feed, "market", "") == "sim":
+            return
+        cap = getattr(self._feed, "capability", None)
+        if not isinstance(cap, dict):
+            return
+        depth = cap.get("depth")
+        tape = cap.get("tape")
+        if depth in ("L2", "L2-snapshot") and tape == "tick":
+            is_incremental = depth == "L2"
+            self._microstructure = MicrostructureDetector(
+                MicrostructureConfig(
+                    enable_iceberg=is_incremental,
+                    enable_absorption=is_incremental,
+                )
+            )
+
+    def _microstructure_active(self) -> bool:
+        return (
+            self._microstructure is not None
+            and not self._preparing_closed_history
+            and self._history_replay not in ("replay", "ending")
+        )
+
+    def _emit_marker(self, ev: events.Marker) -> None:
+        self._markers.append(ev)
+        self._record(lambda r, m=ev: r.record_marker(m))
+        self._broadcast(wire.encode(ev), col=False)
+
+    def _on_trade(self, ev: events.Trade) -> None:
+        if ev.seq == 0:
+            # Stamped once, at ingest: a trade that already carries its
+            # seq keeps it, so the same fill is never numbered twice.
+            ev = msgspec.structs.replace(ev, seq=self._next_trade_seq())
+        if not isinstance(self._feed, ReplayFeed):
+            self._grid.on_trade(ev.ts_ns, ev.price, ev.size, ev.side)
+        self._tape.append(ev)
+        self._record(lambda r, t=ev: r.record_trade(t))
+        self._broadcast(wire.encode(ev), col=False)
+        if self._microstructure_active():
+            assert self._microstructure is not None
+            for marker in self._microstructure.on_trade(ev):
+                self._emit_marker(marker)
 
     def _on_replay_book(self, ev: BookState, *, broadcast: bool = True) -> None:
         feed = self._feed
@@ -154,6 +200,10 @@ class BookMixin:
             self._instant_book = wire.encode(self._grid.book_update(ev.ts_ns))
             # A full book state supersedes the one still queued for a slow client.
             self._broadcast(self._instant_book, col=False, latest_key="instant-book")
+        if self._microstructure_active():
+            assert self._microstructure is not None
+            for marker in self._microstructure.on_book(ev):
+                self._emit_marker(marker)
 
     @staticmethod
     def _reanchor_ref(ev: BookState) -> float | None:

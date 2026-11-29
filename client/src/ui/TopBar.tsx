@@ -66,6 +66,8 @@ interface TopBarProps {
   onDismissExportNotice: () => void;
   /** Formatted latest-stream timestamp from the App's timeline poll (or null). */
   streamClock: string | null;
+  /** Whether to show the exchange/venue pill beside symbol search. */
+  showVenueBadge?: boolean;
 }
 
 export const TopBar = forwardRef<SymbolSearchHandle, TopBarProps>(function TopBar(
@@ -81,6 +83,7 @@ export const TopBar = forwardRef<SymbolSearchHandle, TopBarProps>(function TopBa
     streamClock,
     onToggleIntel,
     onOpenOptions,
+    showVenueBadge = false,
   },
   searchRef,
 ) {
@@ -119,7 +122,7 @@ export const TopBar = forwardRef<SymbolSearchHandle, TopBarProps>(function TopBa
 
       <SymbolSearch ref={searchRef} current={`${market}:${symbol}`} onSelect={onSelectSymbol} />
 
-      <VenueChip market={market} symbol={symbol} group={group} chips={chips} />
+      {showVenueBadge && <VenueChip market={market} symbol={symbol} group={group} chips={chips} />}
 
       {/* Persistent while the simulated feed is the source (the sim market, or any feed that reports
           itself synthetic), so fixtures are never mistaken for a market. */}

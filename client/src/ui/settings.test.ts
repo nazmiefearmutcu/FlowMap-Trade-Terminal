@@ -252,3 +252,15 @@ describe('chart style', () => {
     expect(out.contrast).toBe(40);
   });
 });
+
+describe('showVenueBadge setting', () => {
+  it('defaults to false, coerces non-booleans, and round-trips through storage', () => {
+    expect(DEFAULT_SETTINGS.showVenueBadge).toBe(false);
+    expect(normalizeSettings({}).showVenueBadge).toBe(false);
+    expect(normalizeSettings({ showVenueBadge: 'yes' }).showVenueBadge).toBe(false);
+    expect(normalizeSettings({ showVenueBadge: true }).showVenueBadge).toBe(true);
+    const s = memStorage();
+    saveSettings({ ...DEFAULT_SETTINGS, showVenueBadge: true }, s);
+    expect(loadSettings(s).showVenueBadge).toBe(true);
+  });
+});

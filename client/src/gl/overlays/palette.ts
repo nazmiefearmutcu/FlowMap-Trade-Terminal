@@ -50,8 +50,13 @@ export const OVERLAY = {
   liquidation: { gl: rgba(255, 138, 46, 0.95), css: css(255, 138, 46) },
   /** Gap / session-break vertical hatch. */
   gap: { gl: rgba(150, 160, 176, 0.6), css: css(150, 160, 176) },
-  /** Iceberg / large-lot / halt / luld / info generic glyph. */
+  /** Generic halt / luld / info glyph. */
   event: { gl: rgba(214, 161, 58, 0.9), css: css(214, 161, 58) },
+  /** Microstructure markers: iceberg reload, large lot print, bid/ask absorption. */
+  iceberg: { gl: rgba(56, 189, 248, 0.95), css: css(56, 189, 248) },
+  largeLot: { gl: rgba(251, 191, 36, 0.95), css: css(251, 191, 36) },
+  absorptionBid: { gl: rgba(52, 211, 153, 0.95), css: css(52, 211, 153) },
+  absorptionAsk: { gl: rgba(248, 113, 113, 0.95), css: css(248, 113, 113) },
   /** Authored event channels; raw glyph decimals and label inks stay exact. */
   capitol: { gl: [0.22, 0.74, 0.97, 0.95] as RGBA, css: '#38bdf8' },
   defense: { gl: [0.29, 0.87, 0.50, 0.95] as RGBA, css: '#4ade80' },
@@ -200,8 +205,10 @@ export function resolveChartInkColors(p: ChartInkPalette) {
   const light = bg !== null && (0.2126 * bg[0] + 0.7152 * bg[1] + 0.0722 * bg[2]) > 128;
   const categories = light
     ? { vwap: '#713CA0', cvd: '#815C0B', profile: '#3D628B', poc: '#865509', liquidation: '#AC430E', event: '#785319',
+      iceberg: '#0369A1', largeLot: '#92400E', absorptionBid: '#166534', absorptionAsk: '#B91C1C',
       capitol: '#075D88', defense: '#24632D', clinical: '#9B235D', gexCall: '#24632D', gexPut: '#A32B33', gexGamma: '#006477' }
     : { vwap: '#CFACF3', cvd: '#E8C485', profile: '#8FB5DC', poc: '#F0CD7A', liquidation: '#FFA36E', event: '#D6BB8A',
+      iceberg: '#38BDF8', largeLot: '#FBBF24', absorptionBid: '#34D399', absorptionAsk: '#F87171',
       capitol: '#68C9F0', defense: '#91D6A1', clinical: '#F392C1', gexCall: '#61D48C', gexPut: '#F18C91', gexGamma: '#73CEE7' };
   return { ...categories, gap: p.inkDim, unknown: p.inkDim, price: p.price, priceHalo: light ? '#FFFFFF' : '#000000' };
 }
@@ -217,7 +224,8 @@ const CHART_INK_KEYS = [
   'grid',
   'price',
   'priceHalo',
-  'vwap', 'cvd', 'profile', 'poc', 'liquidation', 'event', 'gap', 'unknown',
+  'vwap', 'cvd', 'profile', 'poc', 'liquidation', 'event', 'iceberg', 'largeLot',
+  'absorptionBid', 'absorptionAsk', 'gap', 'unknown',
   'capitol', 'defense', 'clinical', 'gexCall', 'gexPut', 'gexGamma',
   'priceGlow',
   'priceLevel',

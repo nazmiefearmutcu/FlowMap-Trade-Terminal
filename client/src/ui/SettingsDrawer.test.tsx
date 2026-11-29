@@ -734,3 +734,34 @@ describe('SettingsDrawer while the indicator picker is open', () => {
     expect(aside.getAttribute('aria-modal')).toBe('true');
   });
 });
+
+describe('SettingsDrawer venue controls', () => {
+  it('toggles top-bar venue badge visibility and switches active exchange via onSelectSymbol', () => {
+    const patches: Array<Partial<FlowMapSettings>> = [];
+    const selections: Array<[string, string]> = [];
+    const { container } = render(
+      <SettingsDrawer
+        settings={settings({ showVenueBadge: false })}
+        onChange={(p) => patches.push(p)}
+        onClose={() => {}}
+        activeMarket="binance-spot"
+        activeSymbol="ETHUSDT"
+        onSelectSymbol={(m, sym) => selections.push([m, sym])}
+      />,
+    );
+    const toggle = container.querySelector('[data-testid="toggle-venue-badge"]')!;
+    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    click(toggle);
+    expect(patches).toEqual([{ showVenueBadge: true }]);
+
+    const select = container.querySelector('[data-testid="setting-venue"]') as HTMLSelectElement;
+    expect(select.value).toBe('binance-spot');
+    const groups = [...select.querySelectorAll('optgroup')].map((g) => g.label);
+    expect(groups).toEqual(['Crypto', 'Equity', 'Simulated']);
+    act(() => {
+      select.value = 'coinbase';
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(selections).toEqual([['coinbase', 'ETHUSDT']]);
+  });
+});

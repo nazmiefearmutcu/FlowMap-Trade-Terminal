@@ -13,10 +13,11 @@
   align-items: center;
   gap: 10px;
   padding: 3px 8px;
-  background: var(--chart-chip-bg);
-  border: 1px solid var(--chart-chip-border);
+  background: color-mix(in srgb, var(--chart-chip-bg) 80%, transparent);
+  border: 1px solid color-mix(in srgb, var(--chart-chip-border) 55%, transparent);
   border-radius: var(--r-1);
-  box-shadow: var(--shadow-pop);
+  box-shadow: none;
+  backdrop-filter: blur(4px);
   pointer-events: none;
   user-select: none;
   white-space: nowrap;

@@ -31,6 +31,8 @@ from flowmap_server.feeds.crypto import CryptoFeed, is_crypto_market, split_mark
 from flowmap_server.feeds.equity import EQUITY_MARKETS, EquityFeed
 from flowmap_server.feeds.asset_markets import AssetMarketFeed, is_asset_market
 from flowmap_server.feeds.global_equity import GlobalEquityFeed, world_mic
+from flowmap_server.feeds.hyperliquid import HyperliquidFeed, is_hyperliquid_market
+from flowmap_server.feeds.multibook import MultiBookFeed, is_multibook_market
 from flowmap_server.feeds.sim import SimFeed
 from flowmap_server.feeds.eurex_official import MARKET as EUREX_MARKET, EurexOfficialFeed, EurexService
 from pathlib import Path
@@ -69,6 +71,10 @@ def build_feed(
         return GlobalEquityFeed(sub.symbol, mic, cfg, stats=stats)
     if is_asset_market(sub.market):
         return AssetMarketFeed(sub.symbol, sub.market, cfg, stats=stats)
+    if is_multibook_market(sub.market):
+        return MultiBookFeed(sub.symbol, cfg, market=sub.market, stats=stats)
+    if is_hyperliquid_market(sub.market):
+        return HyperliquidFeed(sub.symbol, cfg, market=sub.market, stats=stats)
     if is_crypto_market(sub.market):
         exchange, segment = split_market(sub.market)
         return CryptoFeed(exchange=exchange, symbol=sub.symbol, market=segment, cfg=cfg, stats=stats)

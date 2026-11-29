@@ -157,6 +157,7 @@ export class OverviewSurface {
     heatmap.gamma = template.gamma;
     heatmap.floor = template.floor;
     heatmap.toleranceValue = template.toleranceValue;
+    heatmap.liquidityMinSize = template.liquidityMinSize;
     heatmap.channel = template.channel;
     heatmap.levelFloor = template.levelFloor;
     heatmap.pixel = template.pixel;

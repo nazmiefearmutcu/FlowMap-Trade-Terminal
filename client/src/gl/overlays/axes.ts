@@ -22,7 +22,7 @@ import {
 import { priceDecimals } from '../numeric';
 import type { GridMap } from './coords';
 import type { LastClose } from './priceLine';
-import { formatClock, formatPrice, zoneLabel, type TimeZonePref } from '../../i18n/format';
+import { formatClock, formatPrice, intlLocale, resolveTimeZone, zoneLabel, type TimeZonePref } from '../../i18n/format';
 import { PIXEL_BLOCK_CSS } from '../heatmap';
 import { OVERLAY } from './palette';
 import { DEFAULT_TEXT_SIZE, type TextLayer } from '../textLayer';
@@ -222,6 +222,44 @@ function zoneReservePx(zone: string): number {
  * the zone label takes the right end of the strip, so the labels are laid out
  * in the width that is left.
  */
+const dayKeyFormats = new Map<string, Intl.DateTimeFormat>();
+const dayBadgeFormats = new Map<string, Intl.DateTimeFormat>();
+
+function dayKeyFor(ms: number, clock: TimeAxisClock): string {
+  const tz = resolveTimeZone(clock.pref, clock.exchangeZone);
+  const key = tz ?? '';
+  let fmt = dayKeyFormats.get(key);
+  if (fmt === undefined) {
+    try {
+      fmt = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' });
+    } catch {
+      fmt = new Intl.DateTimeFormat('en-CA', { timeZone: 'UTC', year: 'numeric', month: '2-digit', day: '2-digit' });
+    }
+    dayKeyFormats.set(key, fmt);
+  }
+  return fmt.format(ms);
+}
+
+function formatDayBoundary(ms: number, clock: TimeAxisClock, stepNs: bigint): string {
+  const tz = resolveTimeZone(clock.pref, clock.exchangeZone);
+  const loc = intlLocale();
+  const key = `${loc}|${tz ?? ''}`;
+  let fmt = dayBadgeFormats.get(key);
+  if (fmt === undefined) {
+    try {
+      fmt = new Intl.DateTimeFormat(loc, { timeZone: tz, day: '2-digit', month: 'short' });
+    } catch {
+      fmt = new Intl.DateTimeFormat(loc, { timeZone: 'UTC', day: '2-digit', month: 'short' });
+    }
+    dayBadgeFormats.set(key, fmt);
+  }
+  const day = fmt.format(ms);
+  const hhmmss = formatClock(ms, clock.pref, clock.exchangeZone, false);
+  if (hhmmss.startsWith('00:00')) return day;
+  const hhmm = stepNs >= 60_000_000_000n && hhmmss.endsWith(':00') ? hhmmss.slice(0, 5) : hhmmss;
+  return `${day} ${hhmm}`;
+}
+
 export function timeAxisModel(gm: GridMap, cssW: number, clock: TimeAxisClock | null = null): AxisLabel[] {
   if (!gm.hasEvents) return [];
   const tLo = gm.colToTsNs(gm.view.colOffset);
@@ -233,11 +271,29 @@ export function timeAxisModel(gm: GridMap, cssW: number, clock: TimeAxisClock | 
   // a glance, and every 1 s+ ladder before this change paid invisible `.mmm`.
   const fmt = timeAxisLabelFormatter(step, clock);
   const plotW = cssW - zoneReservePx(timeAxisZoneText(clock));
-  const out: AxisLabel[] = [];
+  const visible: Array<{ pos: number; t: bigint }> = [];
   for (const t of ticks) {
     const x = gm.cssX(gm.tsToCol(t));
     if (x < -1 || x > plotW + 1) continue;
-    out.push({ pos: x, label: fmt(t) });
+    visible.push({ pos: x, t });
+  }
+  const multiDay = clock !== null && visible.length > 0
+    && dayKeyFor(Number(tLo / 1_000_000n), clock) !== dayKeyFor(Number(tHi / 1_000_000n), clock);
+  const out: AxisLabel[] = [];
+  let prevDay = '';
+  for (const v of visible) {
+    let label = fmt(v.t);
+    if (multiDay && clock !== null) {
+      const ms = Number(v.t / 1_000_000n);
+      const day = dayKeyFor(ms, clock);
+      if (day !== prevDay) {
+        prevDay = day;
+        label = formatDayBoundary(ms, clock, step);
+      } else if (step >= 60_000_000_000n && label.endsWith(':00')) {
+        label = label.slice(0, 5);
+      }
+    }
+    out.push({ pos: v.pos, label });
   }
   // Irregular recorded cadence and restart gaps can squeeze distant clock
   // ticks into a few pixels. Filter their projected boxes, never their times.

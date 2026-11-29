@@ -113,7 +113,7 @@ export function useRendererLifecycle(deps: RendererLifecycleDeps): void {
     renderer.setOverlayVisibility(settingsRef.current.overlays);
     renderer.setBubbleMinSize(settingsRef.current.bubbleMinSize);
     renderer.setContrast(gammaForContrast(settingsRef.current.contrast));
-    renderer.setTolerance(settingsRef.current.tolerance);
+    renderer.setTolerance(settingsRef.current.tolerance, settingsRef.current.liquidityMinSize);
     renderer.setColormap(settingsRef.current.colormap);
     // Seed the chart ramp from the RESOLVED theme (getTheme(), not a hook value:
     // this effect runs once and must not trust a closure). The theme bridge

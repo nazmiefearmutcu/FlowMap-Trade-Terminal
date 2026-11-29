@@ -19,6 +19,7 @@ import { IndicatorPicker } from '../ui/IndicatorPicker';
 import { LiveControls } from '../ui/LiveControls';
 import { MeasureTool, rendererChartMap } from '../ui/MeasureTool';
 import { PaneResizer } from '../ui/PaneResizer';
+import { PaperTradeOverlay } from '../ui/PaperTradeOverlay';
 import { PerfHud } from '../ui/PerfHud';
 import { PriceAlerts } from '../ui/PriceAlerts';
 import { PriceAxis } from '../ui/PriceAxis';
@@ -127,6 +128,7 @@ export function ChartStage({
         />
         <MeasureTool containerRef={viewportRef} map={chartMap} />
         <PriceAlerts rendererRef={rendererRef} containerRef={viewportRef} soundEnabled={settings.alertSound} />
+        <PaperTradeOverlay rendererRef={rendererRef} scope={`${activeMarket}:${activeSymbol}`} />
         <Crosshair canvasRef={canvasRef} rendererRef={rendererRef} />
         {glError === null && <ChartLegend overlays={settings.overlays} />}
         <HeatLegend colormap={settings.colormap} channel={settings.depthChannel} />

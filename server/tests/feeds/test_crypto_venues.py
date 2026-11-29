@@ -162,16 +162,15 @@ def test_depth_capability_tracks_native(market: str, native: bool, depth: str) -
         ("binance-usdm", ["liquidation", "gap"]),
         ("binance-coinm", ["liquidation", "gap"]),
         ("binance-spot", ["gap"]),
-        # Bybit's engine-side channel name is stale (`liquidation.{sym}`; the
-        # venue answers "handler not found" and wants `allLiquidation.{sym}`),
-        # so no liquidation is promised or subscribed. Measured live.
-        ("bybit-linear", ["gap"]),
-        ("bybit-inverse", ["gap"]),
+        # Bybit linear/inverse use FlowMap's supplementary V5 `allLiquidation.{sym}`
+        # stream alongside Crocodile; spot and option do not publish liquidations.
+        ("bybit-linear", ["liquidation", "gap"]),
+        ("bybit-inverse", ["liquidation", "gap"]),
         ("bybit-spot", ["gap"]),
         ("bybit-option", ["gap"]),
-        # OKX likewise: the engine sends `liq-orders`+instId, which the venue
-        # rejects as non-existent (v5 wants `liquidation-orders`+instType).
-        ("okx", ["gap"]),  # segment lives in the symbol
+        # OKX spot does not publish liquidations; swap/futures symbols opt in via
+        # the supplementary `liquidation-orders` stream (tested separately).
+        ("okx", ["gap"]),  # default symbol BTC-USDT is spot
         # Deribit flags liquidations on the trades stream we already take.
         ("deribit", ["liquidation", "gap"]),
         ("coinbase", ["gap"]),
@@ -244,7 +243,10 @@ def test_channels_and_capability_never_disagree_about_liquidation() -> None:
         if subscribed:
             assert claimed, f"{market}: subscribed a channel whose marker is hidden"
         if claimed and not subscribed:
-            assert split_market(market)[0] in _LIQUIDATION_VIA_TRADES, market
+            assert (
+                split_market(market)[0] in _LIQUIDATION_VIA_TRADES
+                or feed._supplementary_liquidation
+            ), market
 
 
 @pytest.mark.parametrize(

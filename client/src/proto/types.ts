@@ -69,6 +69,7 @@ export type MarkerKind =
   | 'session_break'
   | 'large_lot'
   | 'iceberg'
+  | 'absorption'
   | 'info'
   | 'capitol'
   | 'defense_contract'

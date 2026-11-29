@@ -161,6 +161,8 @@ export interface FlowMapSettings {
   contrast: number;
   /** Heatmap black point 0–100 — how much density a cell needs to paint at all. */
   tolerance: number;
+  /** Absolute resting liquidity size floor in venue base units (0 = off). */
+  liquidityMinSize: number;
   /** Heatmap colormap family. */
   colormap: Colormap;
   /** Viewport-normalization percentile (higher = dimmer, more headroom). */
@@ -199,6 +201,8 @@ export interface FlowMapSettings {
   hudVisible: boolean;
   /** Play the alert chime on a fired alert batch. */
   alertSound: boolean;
+  /** Show the exchange/venue pill in the top bar (off by default to reduce clutter). */
+  showVenueBadge: boolean;
 }
 
 export const SETTINGS_KEY = 'flowmap.settings.v1';
@@ -217,6 +221,7 @@ export const DEFAULT_SETTINGS: FlowMapSettings = {
   settingsVersion: SETTINGS_VERSION,
   contrast: DEFAULT_CONTRAST,
   tolerance: DEFAULT_TOLERANCE,
+  liquidityMinSize: 0,
   colormap: DEFAULT_COLORMAP,
   // The slider owns the WHITE endpoint; the renderer coordinates the p97 knee.
   normPercentile: DEFAULT_WHITE_PERCENTILE,
@@ -242,6 +247,7 @@ export const DEFAULT_SETTINGS: FlowMapSettings = {
   hudVisible: false,
   // On by default: an alert is useless when the user looks away.
   alertSound: true,
+  showVenueBadge: false,
 };
 
 /** Minimal structural subset of the Web Storage API these helpers need. */
@@ -273,6 +279,7 @@ export function normalizeSettings(raw: unknown): FlowMapSettings {
     settingsVersion: SETTINGS_VERSION,
     contrast: Math.round(clampNumber(o.contrast, 0, 100, DEFAULT_SETTINGS.contrast)),
     tolerance: Math.round(clampNumber(o.tolerance, 0, 100, DEFAULT_SETTINGS.tolerance)),
+    liquidityMinSize: clampNumber(o.liquidityMinSize, 0, 1e9, DEFAULT_SETTINGS.liquidityMinSize),
     // Chart-harmony migration: a blob with no `settingsVersion` (or < 2)
     // predates the theme-aware chart, so its stored family choice is overridden
     // ONCE with 'theme'. Version >= 2 honours an explicit choice; junk values
@@ -305,6 +312,8 @@ export function normalizeSettings(raw: unknown): FlowMapSettings {
     chartStyle: chartStyleOf(o.chartStyle),
     hudVisible: typeof o.hudVisible === 'boolean' ? o.hudVisible : DEFAULT_SETTINGS.hudVisible,
     alertSound: typeof o.alertSound === 'boolean' ? o.alertSound : DEFAULT_SETTINGS.alertSound,
+    showVenueBadge:
+      typeof o.showVenueBadge === 'boolean' ? o.showVenueBadge : DEFAULT_SETTINGS.showVenueBadge,
   };
 }
 

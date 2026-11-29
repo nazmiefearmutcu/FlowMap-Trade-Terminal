@@ -233,6 +233,7 @@ class Session(BootMixin, RecordingMixin, FanoutMixin, BookMixin, HistoryMixin):
         # visible to the user. Cleared when the stalled write completes.
         self._recording_wedged = False
         self._boot_done = False
+        self._init_microstructure()
         self._start_lock = asyncio.Lock()
 
         # First-launch history backfill: a cold subscribe seeds the ring
@@ -442,7 +443,10 @@ class Session(BootMixin, RecordingMixin, FanoutMixin, BookMixin, HistoryMixin):
                             return
                     await self._consume()
                     if (
-                        is_crypto_market(self._feed.market)
+                        (
+                            is_crypto_market(self._feed.market)
+                            or bool(getattr(self._feed, "restart_on_eof", False))
+                        )
                         and not isinstance(self._feed, ReplayFeed)
                         and not self._feed.capability.get("replay", False)
                     ):
@@ -614,19 +618,9 @@ class Session(BootMixin, RecordingMixin, FanoutMixin, BookMixin, HistoryMixin):
                     # The +1ns cutoff leaves every later live book admissible.
                     self._equity_warmup_before_ns = ev.ts_ns + 1
             elif isinstance(ev, events.Trade):
-                if ev.seq == 0:
-                    # Stamped once, at ingest: a trade that already carries its
-                    # seq keeps it, so the same fill is never numbered twice.
-                    ev = msgspec.structs.replace(ev, seq=self._next_trade_seq())
-                if not isinstance(self._feed, ReplayFeed):
-                    self._grid.on_trade(ev.ts_ns, ev.price, ev.size, ev.side)
-                self._tape.append(ev)
-                self._record(lambda r, t=ev: r.record_trade(t))
-                self._broadcast(wire.encode(ev), col=False)
+                self._on_trade(ev)
             elif isinstance(ev, events.Marker):
-                self._markers.append(ev)
-                self._record(lambda r, m=ev: r.record_marker(m))
-                self._broadcast(wire.encode(ev), col=False)
+                self._emit_marker(ev)
             elif isinstance(ev, events.BBO):
                 if self._bbo is None or ev.ts_ns >= self._bbo.ts_ns:
                     self._bbo = ev

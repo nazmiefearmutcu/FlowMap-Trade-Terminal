@@ -118,6 +118,23 @@ export function dataAtOf(refs: LayerRefs, clientX: number, clientY: number): Cha
  */
 export function usePaintLoop(refs: LayerRefs): void {
   useEffect(() => {
+    let wrapW = 0;
+    let wrapH = 0;
+    const wrapEl = refs.wrapper.current;
+    if (wrapEl !== null) {
+      wrapW = wrapEl.clientWidth;
+      wrapH = wrapEl.clientHeight;
+    }
+    const sizeObserver = typeof ResizeObserver === 'undefined' || wrapEl === null
+      ? null
+      : new ResizeObserver((entries) => {
+          for (const entry of entries) {
+            if (entry.target !== wrapEl) continue;
+            wrapW = Math.round(entry.contentRect.width);
+            wrapH = Math.round(entry.contentRect.height);
+          }
+        });
+    if (sizeObserver && wrapEl) sizeObserver.observe(wrapEl);
     /** Pin the open text editor to its anchor in the current projection. */
     const positionEditor = (): void => {
       const input = refs.editor.current;
@@ -150,8 +167,8 @@ export function usePaintLoop(refs: LayerRefs): void {
       const props = refs.props.current;
       const timeBase = props.getTimeBase?.() ?? null;
       const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
-      const cssW = Math.max(1, wrapper.clientWidth);
-      const cssH = Math.max(1, wrapper.clientHeight);
+      const cssW = Math.max(1, sizeObserver && wrapW > 0 ? wrapW : wrapper.clientWidth);
+      const cssH = Math.max(1, sizeObserver && wrapH > 0 ? wrapH : wrapper.clientHeight);
       // Camera probe (two mapped corners), the same trick IndicatorOverlayCanvas
       // uses: the projection closures read the LIVE renderer, but without this
       // probe a zoom/pan changes NO other signature term — the layer would keep
@@ -208,6 +225,7 @@ export function usePaintLoop(refs: LayerRefs): void {
     refs.raf.current = requestAnimationFrame(tick);
     return () => {
       cancelAnimationFrame(refs.raf.current);
+      sizeObserver?.disconnect();
       refs.cleanupWindowDrag.current?.();
     };
   }, [refs]);

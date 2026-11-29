@@ -16,6 +16,7 @@
 
 import type { OverlayFrame } from './frame';
 import { OVERLAY } from './palette';
+import { withAlpha } from './priceLine';
 import { visibleColRange } from './coords';
 import { quoteDecimals } from './axisTicks';
 import { priceToRow, rowToPrice, type PriceScale } from '../priceScale';
@@ -32,6 +33,9 @@ const PROFILE_MAX_RETRIES = 3;
 /** First retry delay after a worker failure; doubles per failure up to the cap. */
 const PROFILE_RETRY_BASE_MS = 2000;
 const PROFILE_RETRY_MAX_MS = 30_000;
+const PROFILE_SIDE_ALPHA = 0.36;
+const PROFILE_POC_ALPHA = 0.85;
+const PROFILE_POC_LINE_ALPHA = 0.25;
 
 /** The window a worker run covers, captured when the run starts. */
 interface ProfileRun {
@@ -110,7 +114,12 @@ export interface ProfileResult {
  * claim is only made in the exact `stride === 1` pass. Bars keep the sampled
  * relative shape (they are never presented as exact totals).
  */
-export function accumulateProfile(
+interface ProfileSplitMeta {
+  bidBins: Float64Array | null;
+  hasAsk: boolean;
+}
+
+function accumulateProfileCore(
   colLo: number,
   colHi: number,
   rowLo: number,
@@ -120,15 +129,21 @@ export function accumulateProfile(
   out?: Float64Array,
   rowStride = 1,
   projection?: { target: PriceScale; source: (col: number) => PriceScale | null },
-): ProfileResult {
+  bidOut?: Float64Array,
+): { result: ProfileResult; split: ProfileSplitMeta } {
   const nRows = Math.max(0, rowHi - rowLo + 1);
   const bins = out !== undefined && out.length >= nRows ? out.fill(0, 0, nRows) : new Float64Array(nRows);
+  const bidBins = bidOut !== undefined
+    ? (bidOut.length >= nRows ? bidOut.fill(0, 0, nRows) : new Float64Array(nRows))
+    : null;
   const stride = Math.max(1, Math.floor(rowStride));
   let reprojected = false;
+  let hasAsk = false;
   for (let c = colLo; c <= colHi; c++) {
     const a = getArrays(c);
     if (a === null) continue;
     const { bid, ask } = a;
+    if (ask !== null) hasAsk = true;
     if (projection) {
       const source = projection.source(c);
       if (source === null) continue; // Unknown geometry cannot be assigned a price.
@@ -145,7 +160,9 @@ export function accumulateProfile(
         const sourceLo = Number.isFinite(rawSrcLo) ? Math.max(0, Math.floor(rawSrcLo + sourceShift)) : 0;
         const sourceHi = Number.isFinite(rawSrcHi) ? Math.min(bid.length - 1, Math.floor(rawSrcHi + sourceShift)) : bid.length - 1;
         for (let r = sourceLo; r <= sourceHi; r++) {
-          const quantity = bid[r] + (ask !== null ? ask[r] : 0);
+          const bidQ = bid[r];
+          const askQ = ask !== null ? ask[r] : 0;
+          const quantity = bidQ + askQ;
           if (!(quantity > 0)) continue;
           const low = rowToPrice(source, r - sourceShift);
           const high = rowToPrice(source, r + 1 - sourceShift);
@@ -157,7 +174,11 @@ export function accumulateProfile(
           const last = Number.isFinite(rawLast) ? Math.min(rowHi, Math.floor(rawLast + targetShift)) : rowHi;
           for (let t = first; t <= last; t++) {
             const overlap = Math.min(high, rowToPrice(target, t + 1 - targetShift)) - Math.max(low, rowToPrice(target, t - targetShift));
-            if (overlap > 0) bins[t - rowLo] += quantity * overlap / width;
+            if (overlap > 0) {
+              const frac = overlap / width;
+              bins[t - rowLo] += quantity * frac;
+              if (bidBins !== null) bidBins[t - rowLo] += bidQ * frac;
+            }
           }
         }
         continue;
@@ -169,13 +190,18 @@ export function accumulateProfile(
     // exactly the mip block starts (block L covers [k·4^L, (k+1)·4^L)).
     const first = lo + ((stride - (lo % stride)) % stride);
     for (let r = first; r <= hi; r += stride) {
-      bins[r - rowLo] += bid[r] + (ask !== null ? ask[r] : 0);
+      const bv = bid[r];
+      const av = ask !== null ? ask[r] : 0;
+      bins[r - rowLo] += bv + av;
+      if (bidBins !== null) bidBins[r - rowLo] += bv;
     }
   }
   if (rowWidth !== undefined) {
     for (let i = 0; i < nRows; i++) {
       const w = rowWidth(rowLo + i);
-      bins[i] = w > 0 && Number.isFinite(w) ? bins[i] / w : 0;
+      const valid = w > 0 && Number.isFinite(w);
+      bins[i] = valid ? bins[i] / w : 0;
+      if (bidBins !== null) bidBins[i] = valid ? bidBins[i] / w : 0;
     }
   }
   let max = 0;
@@ -186,10 +212,24 @@ export function accumulateProfile(
       pocRow = rowLo + i;
     }
   }
-  // A view of EXACTLY nRows entries: a reused scratch may be longer than this
-  // frame's window (the previous frame was taller), and callers iterate
-  // `bins.length` when drawing.
-  return { bins: bins.subarray(0, nRows), rowLo, max, pocRow, sampled: stride > 1 || reprojected };
+  return {
+    result: { bins: bins.subarray(0, nRows), rowLo, max, pocRow, sampled: stride > 1 || reprojected },
+    split: { bidBins: bidBins ? bidBins.subarray(0, nRows) : null, hasAsk },
+  };
+}
+
+export function accumulateProfile(
+  colLo: number,
+  colHi: number,
+  rowLo: number,
+  rowHi: number,
+  getArrays: (col: number) => { bid: Float32Array; ask: Float32Array | null } | null,
+  rowWidth?: (row: number) => number,
+  out?: Float64Array,
+  rowStride = 1,
+  projection?: { target: PriceScale; source: (col: number) => PriceScale | null },
+): ProfileResult {
+  return accumulateProfileCore(colLo, colHi, rowLo, rowHi, getArrays, rowWidth, out, rowStride, projection).result;
 }
 
 export interface ProfileOptions {
@@ -232,6 +272,13 @@ export class Profile {
   private syncViewKey = '';
   private syncViewAt = 0;
   private syncComputedView = '';
+  /** Two-sided bid accumulator reused on synchronous frames. */
+  private bidScratch: Float64Array = new Float64Array(0);
+  private syncBidBins: Float64Array | null = null;
+  private syncHasAsk = false;
+  private readonly bidColor: [number, number, number, number] = [0, 0, 0, PROFILE_SIDE_ALPHA];
+  private readonly askColor: [number, number, number, number] = [0, 0, 0, PROFILE_SIDE_ALPHA];
+  private readonly pocColor: [number, number, number, number] = [0, 0, 0, PROFILE_POC_ALPHA];
   /** The data version the worker branch last saw, and when its last run started. */
   private seenVersion = -1;
   private lastRunAt = 0;
@@ -316,6 +363,8 @@ export class Profile {
         text.badge(gm.dims.cssW - 3, 18, this.calculationState === 'failed' ? t('gl.profileFailed') : t('gl.profilePending'), { align: 'right', color: OVERLAY.profile.css, size: 10 }); // size-budget: dense price tag
         return;
       }
+      this.syncHasAsk = false;
+      this.syncBidBins = null;
       result = {
         ...this.workerResult,
         sampled: this.workerResult.sampled || this.completedVersion !== version || this.completedKey !== key,
@@ -344,7 +393,7 @@ export class Profile {
         } else {
           this.syncKey = syncKey;
           this.syncComputedView = viewKey;
-          const sum = accumulateProfile(
+          const out = accumulateProfileCore(
             colLo,
             colHi,
             rowLo,
@@ -354,10 +403,18 @@ export class Profile {
             this.scratch,
             1,
             scale && frame.columnScale ? { target: scale, source: frame.columnScale } : undefined,
+            this.bidScratch,
           );
           // The scratch buffer is only ever the in-thread sum's; a worker result keeps its own bins.
-          this.scratch = sum.bins;
-          this.syncResult = sum;
+          this.scratch = out.result.bins;
+          this.syncResult = out.result;
+          if (out.split.bidBins !== null) {
+            this.bidScratch = out.split.bidBins;
+            this.syncBidBins = out.split.bidBins;
+          } else {
+            this.syncBidBins = null;
+          }
+          this.syncHasAsk = out.split.hasAsk;
         }
       }
       // A null result is only possible before the first sum, which always runs above.
@@ -371,6 +428,14 @@ export class Profile {
     const cssW = gm.dims.cssW;
     const maxLenClip = gm.pxToClipW(Math.max(24, cssW * this.opts.widthFrac));
     const rightEdge = 1; // clip right
+    const bidGl = OVERLAY.bid.gl;
+    const askGl = OVERLAY.ask.gl;
+    const pocGl = OVERLAY.poc.gl;
+    this.bidColor[0] = bidGl[0]; this.bidColor[1] = bidGl[1]; this.bidColor[2] = bidGl[2];
+    this.askColor[0] = askGl[0]; this.askColor[1] = askGl[1]; this.askColor[2] = askGl[2];
+    this.pocColor[0] = pocGl[0]; this.pocColor[1] = pocGl[1]; this.pocColor[2] = pocGl[2];
+    const bidBins = this.syncHasAsk && this.syncBidBins !== null && this.syncBidBins.length >= result.bins.length
+      ? this.syncBidBins : null;
 
     solid.begin();
     for (let i = 0; i < result.bins.length; i++) {
@@ -380,9 +445,19 @@ export class Profile {
       const y0 = gm.clipY(row - shift);
       const y1 = gm.clipY(row + 1 - shift);
       const len = (v / result.max) * maxLenClip;
-      const isPoc = row === result.pocRow;
-      const color = isPoc ? OVERLAY.poc.gl : OVERLAY.profile.gl;
-      solid.addRect(rightEdge - len, y0, rightEdge, y1, color);
+      if (row === result.pocRow) {
+        solid.addRect(rightEdge - len, y0, rightEdge, y1, this.pocColor);
+        continue;
+      }
+      if (bidBins !== null) {
+        const share = Math.max(0, Math.min(1, bidBins[i] / v));
+        const bidLen = len * share;
+        const askLen = len - bidLen;
+        if (bidLen > 0) solid.addRect(rightEdge - bidLen, y0, rightEdge, y1, this.bidColor);
+        if (askLen > 0) solid.addRect(rightEdge - len, y0, rightEdge - bidLen, y1, this.askColor);
+      } else {
+        solid.addRect(rightEdge - len, y0, rightEdge, y1, OVERLAY.profile.gl);
+      }
     }
     solid.flush();
 
@@ -394,6 +469,9 @@ export class Profile {
       // The bucket can be much wider than the venue's actual quote increment.
       const decimals = quoteDecimals(gm.price.tick ?? gm.price.step);
       const y = gm.cssY(center);
+      if (typeof text.dashedLine === 'function') {
+        text.dashedLine(0, y, cssW, y, withAlpha(OVERLAY.poc.css, PROFILE_POC_LINE_ALPHA), [4, 6], 1);
+      }
       const prefix = result.sampled ? t('overlay.profile.pocApprox') : t('overlay.profile.poc');
       text.badge(cssW - 3, y, `${prefix} ${formatPrice(price, decimals)}`, {
         align: 'right',
@@ -485,6 +563,9 @@ export class Profile {
     this.syncViewKey = '';
     this.syncViewAt = 0;
     this.syncComputedView = '';
+    this.syncBidBins = null;
+    this.syncHasAsk = false;
+    this.bidScratch = new Float64Array(0);
     this.calculationState = 'idle';
     this.scratch = new Float64Array(0);
   }

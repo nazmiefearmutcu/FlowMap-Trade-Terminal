@@ -41,6 +41,7 @@ from flowmap_server.core.record import Recorder
 from flowmap_server.core.session import SessionManager
 from flowmap_server.core.session_common import SHUTDOWN_FLUSH_DEADLINE_S
 from flowmap_server.feeds.base import Feed
+from flowmap_server.feeds.crypto_derivatives import CryptoDerivatives
 from flowmap_server.feeds.option_chains import OptionChains
 from flowmap_server.feeds.router import feed_factory
 from flowmap_server.proto import events
@@ -272,10 +273,16 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
 async def _close_shared_http_clients() -> None:
     """Close process-wide feed HTTP pools on shutdown without leaking errors."""
     from flowmap_server.feeds.asset_markets import close_asset_feed
+    from flowmap_server.feeds.crypto_derivatives import close_crypto_derivatives
     from flowmap_server.feeds.global_equity import close_live_feed
     from flowmap_server.feeds.option_chains import close_published_chains
 
-    for closer in (close_live_feed, close_asset_feed, close_published_chains):
+    for closer in (
+        close_live_feed,
+        close_asset_feed,
+        close_published_chains,
+        close_crypto_derivatives,
+    ):
         try:
             await closer()
         except Exception:
@@ -288,6 +295,7 @@ def create_app(
     market_cache: MarketDataCache | None = None,
     option_chains: OptionChains | None = None,
     eurex_service=None,
+    crypto_derivatives: CryptoDerivatives | None = None,
 ) -> FastAPI:
     from flowmap_server.feeds.eurex_service import EurexService, MARKET
     from flowmap_server.api import eurex
@@ -353,6 +361,9 @@ def create_app(
     # Option chains: read on request behind a short cache (api/discovery.py, /api/options).
     # Tests inject one with canned readings.
     app.state.option_chains = option_chains if option_chains is not None else OptionChains()
+    app.state.crypto_derivatives = (
+        crypto_derivatives if crypto_derivatives is not None else CryptoDerivatives()
+    )
     # Per-process WS connection cap counter (api/ws.py; per-app == per-process
     # under the single-app uvicorn sidecar).
     app.state.ws_live_connections = 0

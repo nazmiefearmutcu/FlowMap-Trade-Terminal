@@ -49,15 +49,10 @@ body,
      it can. `min-height` keeps the one-row bar at its designed height. */
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px var(--sp-3);
+  gap: 4px var(--sp-2);
   min-height: var(--topbar-h);
-  padding: 4px var(--sp-3);
-  /* Bezel wash: a theme-relative top stop. A fixed near-black stop smeared
-     across every light shell, so the top stop mixes --line into --bg-1:
-     midnight keeps its shipped stop (within one channel value) and light
-     themes get a subtle wash (paper 1.06:1, swiss 1.16:1). */
-  background:
-    linear-gradient(180deg, color-mix(in srgb, var(--bg-1) 92%, var(--line) 8%) 0%, var(--bg-1) 100%);
+  padding: 2px var(--sp-3);
+  background: var(--bg-1);
   border-bottom: 1px solid var(--line);
   user-select: none;
   z-index: 30;
@@ -137,14 +132,18 @@ body,
   display: inline-flex;
   gap: 5px;
 }
+/* Keep secondary telemetry tags (TAPE/SIDE) in DOM for semantics/tests without crowding the header. */
+.caps .cap:not(.cap--depth):not(.cap--synth):not(.cap--na):not(.cap--pending) {
+  display: none;
+}
 
 .cap {
   font-size: var(--fs-2xs);
   letter-spacing: 0.07em;
   color: var(--text-2);
-  padding: 2px 6px;
-  background: var(--bg-2);
-  border: 1px solid var(--line);
+  padding: 1px 5px;
+  background: color-mix(in srgb, var(--bg-2) 70%, transparent);
+  border: 1px solid var(--line-soft);
   border-radius: var(--r-1);
   white-space: nowrap;
 }
@@ -195,6 +194,11 @@ body,
   letter-spacing: 0.09em;
   color: var(--text-3);
   white-space: nowrap;
+}
+
+.status--quiet {
+  gap: 0;
+  padding: 0 2px;
 }
 
 .status__dot {
@@ -340,18 +344,19 @@ body,
   gap: 5px;
   font-family: inherit;
   font-size: var(--fs-xs);
-  letter-spacing: 0.06em;
+  letter-spacing: 0.05em;
   color: var(--text-2);
-  padding: 4px 9px;
-  background: var(--bg-2);
-  border: 1px solid var(--line);
+  padding: 3px 7px;
+  background: transparent;
+  border: 1px solid transparent;
   border-radius: var(--r-2);
   cursor: pointer;
   transition: color var(--t-fast), border-color var(--t-fast), background var(--t-fast);
 }
 .tbtn:hover {
   color: var(--text);
-  border-color: var(--line-2);
+  background: var(--bg-2);
+  border-color: var(--line);
 }
 .tbtn.is-on {
   color: var(--selection-ink);
@@ -403,8 +408,8 @@ body,
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  width: 232px;
-  height: 28px;
+  width: 196px;
+  height: 26px;
   padding: 0 8px;
   font-family: inherit;
   color: var(--text-2);
@@ -946,6 +951,9 @@ body,
   display: flex;
   gap: 8px;
   pointer-events: none;
+}
+.stage__viewport--volume .livectl {
+  bottom: calc(var(--volume-strip-h, 0px) + 10px);
 }
 .livectl__chip {
   pointer-events: auto;
@@ -1507,6 +1515,30 @@ body,
   user-select: none;
 }
 
+.timeline--live {
+  flex-basis: 28px;
+  padding: 3px var(--sp-4);
+  align-items: center;
+  gap: var(--sp-3);
+}
+.timeline--live .timeline__version {
+  align-self: center;
+}
+.timeline--live .minimap {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--sp-3);
+}
+.timeline--live .minimap__label {
+  flex: 0 0 auto;
+  gap: var(--sp-2);
+}
+.timeline--live .minimap__track {
+  flex: 1 1 auto;
+  height: 8px;
+  background-image: none;
+}
+
 /* The app version: the first item of the strip, on its bottom edge. */
 .timeline__version {
   flex: 0 0 auto;
@@ -1924,7 +1956,22 @@ body,
   outline: none;
   transition: border-color var(--t-fast);
 }
-.setting__num:focus-visible {
+.setting__select {
+  width: 100%;
+  padding: 5px 8px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  color: var(--text);
+  background: var(--bg-inset);
+  border: 1px solid var(--control-line);
+  border-radius: var(--r-2);
+  outline: none;
+  transition: border-color var(--t-fast);
+}
+.setting__num:focus-visible,
+.setting__select:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
   border-color: var(--accent-line);
 }
 
@@ -2232,16 +2279,17 @@ body,
    tokens (--chart-*, ui/theme.css), never theme ink. */
 .heat-legend {
   position: absolute;
-  top: var(--sp-3);
-  right: var(--sp-3);
+  top: var(--sp-2);
+  right: var(--sp-2);
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 3px;
   padding: var(--sp-1) 3px;
-  background: var(--chart-chip-bg);
-  border: 1px solid var(--chart-chip-border);
+  background: color-mix(in srgb, var(--chart-chip-bg) 80%, transparent);
+  border: 1px solid color-mix(in srgb, var(--chart-chip-border) 55%, transparent);
   border-radius: var(--r-1);
+  backdrop-filter: blur(4px);
   pointer-events: none;
   user-select: none;
   z-index: 3;

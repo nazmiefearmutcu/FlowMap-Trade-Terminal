@@ -210,21 +210,36 @@ def venue_labels() -> dict[str, str]:
     from flowmap_server.feeds.asset_markets import asset_market_labels
 
     from flowmap_server.feeds.eurex_official import MARKET, LABEL
-    return {**world_venue_labels(), **asset_market_labels(), MARKET: LABEL}
+    return {
+        **world_venue_labels(),
+        **asset_market_labels(),
+        MARKET: LABEL,
+        "multibook-perp": "Multibook Perp (4 Venues)",
+        "multibook-spot": "Multibook Spot (4 Venues)",
+        "hyperliquid": "Hyperliquid Perp",
+    }
 
 
 def venue_catalog() -> list[VenueInfo]:
     """Every venue this build can actually stream. No network."""
+    from flowmap_server.feeds.multibook import MULTIBOOK_SEGMENTS
+
     out = [
         VenueInfo("sim", "sim", True, (), depth=_sim_depth()),
         VenueInfo(EQUITY_MARKET, "equity", True, (), depth=_equity_depth()),
         _world_venue(),
         *_asset_venues(),
     ]
-    for ex in sorted(CRYPTO_EXCHANGES):
+    crypto_ids = sorted(CRYPTO_EXCHANGES | {"multibook"})
+    for ex in crypto_ids:
+        if ex == "multibook":
+            out.append(VenueInfo("multibook", "crypto", True, MULTIBOOK_SEGMENTS, depth="L2"))
+            continue
         # CRYPTO_EXCHANGES already excludes the non-streamable readers — the
         # catalog and the router cannot disagree about what is subscribable.
-        out.append(VenueInfo(ex, "crypto", ex in NATIVE_EXCHANGES, _SEGMENTS.get(ex, ())))
+        native = ex in NATIVE_EXCHANGES or ex == "hyperliquid"
+        depth = "L2" if ex == "hyperliquid" else None
+        out.append(VenueInfo(ex, "crypto", native, _SEGMENTS.get(ex, ()), depth=depth))
     return out
 
 
@@ -376,7 +391,16 @@ async def _list_symbols(market: str) -> list[str]:
         return list(SYMBOLS)
     from flowmap_server.feeds.asset_markets import asset_board, asset_symbol, is_asset_market
     from flowmap_server.feeds.global_equity import world_mic
+    from flowmap_server.feeds.hyperliquid import (
+        fetch_hyperliquid_symbols,
+        is_hyperliquid_market,
+    )
+    from flowmap_server.feeds.multibook import MULTIBOOK_SYMBOLS, is_multibook_market
 
+    if is_multibook_market(market):
+        return list(MULTIBOOK_SYMBOLS)
+    if is_hyperliquid_market(market):
+        return await fetch_hyperliquid_symbols()
     mic = world_mic(market)
     if mic is not None:
         return await _world_symbols(mic)
@@ -520,8 +544,15 @@ async def resolve_symbol(market: str, symbol: str) -> str:
     than a guess, and a venue outage must not block a subscribe.
     """
     from flowmap_server.feeds.eurex_official import MARKET, contract_for
+    from flowmap_server.feeds.hyperliquid import hyperliquid_coin, is_hyperliquid_market
+    from flowmap_server.feeds.multibook import is_multibook_market
+
     if market == MARKET:
         return contract_for(symbol).display_symbol
+    if is_multibook_market(market):
+        return symbol.strip().upper()
+    if is_hyperliquid_market(market):
+        return hyperliquid_coin(symbol)
     exchange, segment = split_market(market)
     native = exchange in NATIVE_EXCHANGES
     already_native = (('/' in symbol and ':' not in symbol) if exchange == 'kraken'

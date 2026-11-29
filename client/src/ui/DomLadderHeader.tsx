@@ -28,6 +28,8 @@ export interface LadderHeaderProps {
   midAvailable: boolean;
   onToggleLock: () => void;
   onCenter: () => void;
+  paperEnabled?: boolean;
+  onTogglePaper?: () => void;
 }
 
 export function LadderHeader({
@@ -42,6 +44,8 @@ export function LadderHeader({
   midAvailable,
   onToggleLock,
   onCenter,
+  paperEnabled = false,
+  onTogglePaper,
 }: LadderHeaderProps) {
   const t = useT();
   return (
@@ -99,6 +103,18 @@ export function LadderHeader({
         disabled={!midAvailable}
         title={t('ladder.centerTitle')}
         onClick={onCenter}>{t('ladder.center')}</button>
+      {onTogglePaper && (
+        <button
+          type="button"
+          className={`panel__lock${paperEnabled ? ' is-on' : ''}`}
+          aria-pressed={paperEnabled}
+          title={t('paper.toggleTitle')}
+          onClick={onTogglePaper}
+          data-testid="ladder-paper-toggle"
+        >
+          {t('paper.toggle')}
+        </button>
+      )}
     </header>
   );
 }

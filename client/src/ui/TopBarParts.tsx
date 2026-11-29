@@ -69,18 +69,22 @@ interface TopBarStatusProps {
 export function TopBarStatus({ status, statusText, feedLabel, replayUnavailable, recordingDegraded }: TopBarStatusProps) {
   const t = useT();
   const feedSuffix = feedLabel ? ` · ${feedLabel}` : '';
+  const quietLive = status === 'live' && !feedLabel;
   return (
     <>
       <span
-        className={`status status--${status}`}
+        className={`status status--${status}${quietLive ? ' status--quiet' : ''}`}
         data-testid="conn-status"
         role="status"
         aria-live="polite"
         aria-label={`${t('topbar.connectionAria', { status: statusText })}${feedLabel ? t('topbar.feedAria', { feed: feedLabel }) : ''}`}
+        title={quietLive ? statusText : undefined}
       >
         <span className="status__dot" aria-hidden="true" />
-        {statusText}
-        {feedSuffix}
+        <span className={quietLive ? 'status__text app-visually-hidden' : 'status__text'}>
+          {statusText}
+          {feedSuffix}
+        </span>
       </span>
 
       {/* When a Replay toggle was refused (1003 — this symbol has no

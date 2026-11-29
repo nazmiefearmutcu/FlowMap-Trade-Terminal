@@ -38,6 +38,8 @@ const H = vi.hoisted(() => ({
     liveEdgeVisible: true,
     toggleFollowCalls: 0,
     goLiveCalls: 0,
+    fitLiveViewCalls: 0,
+    setTimeWindowNullCalls: 0,
     setPriceFollowCalls: 0,
     resetForSessionCalls: 0,
     resetOverlaysCalls: 0,
@@ -86,6 +88,16 @@ vi.mock('./gl/renderer', () => {
       H.state.following = true;
       H.state.wantedFollowTime = true;
       H.state.goLiveCalls += 1;
+    }
+    fitLiveView(): void {
+      H.state.following = true;
+      H.state.wantedFollowTime = true;
+      H.state.priceFollow = 'fit';
+      H.state.fitLiveViewCalls += 1;
+    }
+    setTimeWindowMs(ms: number | null): boolean {
+      if (ms === null) H.state.setTimeWindowNullCalls += 1;
+      return true;
     }
     resetForSession(): void {
       H.state.resetForSessionCalls += 1;
@@ -193,6 +205,8 @@ function resetFake(): void {
   H.state.liveEdgeVisible = true;
   H.state.toggleFollowCalls = 0;
   H.state.goLiveCalls = 0;
+  H.state.fitLiveViewCalls = 0;
+  H.state.setTimeWindowNullCalls = 0;
   H.state.setPriceFollowCalls = 0;
   H.state.resetForSessionCalls = 0;
   H.state.resetOverlaysCalls = 0;
@@ -354,5 +368,32 @@ describe('App follow wiring', () => {
     expect(H.state.following).toBe(true);
     expect(saved().follow).toBe(true);
     expect(saved().followPrice).toBe(false); // the lock survives GO LIVE
+  });
+
+  it('boots in live follow mode even when persisted settings stored follow=false and followPrice=false', () => {
+    window.localStorage.setItem(SETTINGS_KEY, JSON.stringify({ follow: false, followPrice: false }));
+    mountApp();
+    settle();
+    expect(H.state.following).toBe(true);
+    expect(H.state.priceFollow).toBe('fit');
+  });
+
+  it('desk-fit in live mode calls fitLiveView instead of zooming out to all history', () => {
+    const container = mountApp();
+    act(() => {
+      useFlowMapStore.setState({
+        subscription: { market: 'binance-spot', symbol: 'BTCUSDT', mode: 'live', band: 'native' },
+      });
+    });
+    settle();
+    H.state.following = false;
+    H.state.wantedFollowTime = false;
+    H.state.priceFollow = 'off';
+    const fitBtn = container.querySelector('[data-testid="desk-fit"]')!;
+    click(fitBtn);
+    expect(H.state.fitLiveViewCalls).toBe(1);
+    expect(H.state.setTimeWindowNullCalls).toBe(0);
+    expect(H.state.following).toBe(true);
+    expect(H.state.priceFollow).toBe('fit');
   });
 });

@@ -30,12 +30,17 @@ export function RightRail({ desk, setDesk, bigTradeUsd, activeKey, onSelectSymbo
       <aside className="right-rail" data-testid="right-rail">
         <Watchlist
           activeKey={activeKey}
+          collapsed={desk.watchlistCollapsed ?? false}
+          onToggleCollapsed={() => setDesk(prev => ({ ...prev, watchlistCollapsed: !(prev.watchlistCollapsed ?? false) }))}
           onSelect={(key) => {
             const i = key.indexOf(':');
             if (i > 0) onSelectSymbol(key.slice(0, i), key.slice(i + 1));
           }}
         />
-        <OrderFlowPanel />
+        <OrderFlowPanel
+          collapsed={desk.flowCollapsed ?? false}
+          onToggleCollapsed={() => setDesk(prev => ({ ...prev, flowCollapsed: !(prev.flowCollapsed ?? false) }))}
+        />
         <div className="desk-book-panels">
           <DomLadder />
           <PaneResizer axis="y" variable="--desk-dom-ratio" value={desk.domRatio} min={.25} max={.75} ratio

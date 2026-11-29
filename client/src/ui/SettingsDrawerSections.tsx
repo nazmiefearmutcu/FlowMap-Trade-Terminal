@@ -31,6 +31,7 @@ import {
   PRICE_BANDS,
   type FlowMapSettings,
 } from './settings';
+import { getVenueCatalog, marketGroup, venueMarkets } from './symbols';
 
 /**
  * Tick-grouping levels the renderer can draw. It rounds the row count up to a
@@ -322,6 +323,31 @@ export function SettingsDisplaySection({
         />
         <span className="setting__hint">{t('settings.toleranceHint')}</span>
       </div>
+
+      {/* Absolute base-asset resting liquidity filter (Liquidity Tracker). */}
+      <div className="setting">
+        <span className="setting__label">
+          {t('liquidity.settingLabel')}
+          <span className="setting__value">
+            {settings.liquidityMinSize > 0 ? settings.liquidityMinSize : t('settings.off')}
+          </span>
+        </span>
+        <input
+          type="number"
+          className="num-input"
+          min={0}
+          step="any"
+          value={settings.liquidityMinSize}
+          aria-label={t('liquidity.settingLabel')}
+          data-testid="setting-liquidityMinSize"
+          disabled={densityControlsDisabled}
+          onChange={(e) => {
+            const n = Number(e.target.value);
+            if (Number.isFinite(n) && n >= 0) onChange({ liquidityMinSize: n });
+          }}
+        />
+        <span className="setting__hint">{t('liquidity.settingHint')}</span>
+      </div>
     </>
   );
 }
@@ -436,13 +462,118 @@ export function SettingsTradesSection({ settings, onChange }: SettingsSectionPro
   );
 }
 
-export function SettingsViewSection({ settings, onChange }: SettingsSectionProps): JSX.Element {
+export function SettingsViewSection({
+  settings,
+  onChange,
+  activeMarket,
+  activeSymbol,
+  onSelectSymbol,
+}: SettingsSectionProps & {
+  activeMarket?: string;
+  activeSymbol?: string;
+  onSelectSymbol?: (market: string, symbol: string) => void;
+}): JSX.Element {
   const t = useT();
+  const venueChoices = activeMarket
+    ? Array.from(
+        new Set([
+          activeMarket,
+          'binance-spot',
+          'binance-usdm',
+          'binance-coinm',
+          'coinbase',
+          'bybit-spot',
+          'okx-spot',
+          'kraken',
+          'hyperliquid',
+          'equity',
+          'sim',
+          ...getVenueCatalog().flatMap((v) => venueMarkets(v)),
+        ]),
+      )
+    : [];
+  const VENUE_NAMES: Record<string, string> = {
+    'binance-spot': 'Binance Spot',
+    'binance-usdm': 'Binance USD-M',
+    'binance-coinm': 'Binance COIN-M',
+    coinbase: 'Coinbase',
+    'bybit-spot': 'Bybit Spot',
+    'okx-spot': 'OKX Spot',
+    kraken: 'Kraken',
+    hyperliquid: 'Hyperliquid',
+    equity: 'US Equities',
+    sim: 'Simulated Demo',
+  };
+  const displayVenue = (m: string): string => VENUE_NAMES[m] ?? m;
+  const cryptoVenues = venueChoices.filter((m) => marketGroup(m) === 'crypto');
+  const equityVenues = venueChoices.filter((m) => marketGroup(m) === 'equity');
+  const simVenues = venueChoices.filter((m) => marketGroup(m) === 'sim');
+  const onVenueChange = (nextMarket: string): void => {
+    if (!onSelectSymbol || !activeMarket) return;
+    const nextGroup = marketGroup(nextMarket);
+    const prevGroup = marketGroup(activeMarket);
+    if (nextGroup === 'sim') onSelectSymbol('sim', 'SIM-DEMO');
+    else if (nextGroup === 'equity' && prevGroup !== 'equity') onSelectSymbol(nextMarket, 'AAPL');
+    else if (nextGroup === 'crypto' && prevGroup !== 'crypto') onSelectSymbol(nextMarket, 'BTCUSDT');
+    else onSelectSymbol(nextMarket, activeSymbol ?? 'BTCUSDT');
+  };
   return (
     <>
       <h3 className="drawer__section" data-testid="section-view">
         {t('drawer.sectionView')}
       </h3>
+
+      {activeMarket && onSelectSymbol && (
+        <div className="setting">
+          <span className="setting__label">{t('settings.venue')}</span>
+          <select
+            className="setting__select"
+            aria-label={t('settings.venue')}
+            data-testid="setting-venue"
+            value={activeMarket}
+            onChange={(e) => onVenueChange(e.target.value)}
+          >
+            {cryptoVenues.length > 0 && (
+              <optgroup label={t('settings.venueGroupCrypto')}>
+                {cryptoVenues.map((m) => (
+                  <option key={m} value={m}>{displayVenue(m)}</option>
+                ))}
+              </optgroup>
+            )}
+            {equityVenues.length > 0 && (
+              <optgroup label={t('settings.venueGroupEquity')}>
+                {equityVenues.map((m) => (
+                  <option key={m} value={m}>{displayVenue(m)}</option>
+                ))}
+              </optgroup>
+            )}
+            {simVenues.length > 0 && (
+              <optgroup label={t('settings.venueGroupSim')}>
+                {simVenues.map((m) => (
+                  <option key={m} value={m}>{displayVenue(m)}</option>
+                ))}
+              </optgroup>
+            )}
+          </select>
+          <span className="setting__hint">{t('settings.venueHint')}</span>
+        </div>
+      )}
+
+      {/* top-bar venue badge toggle */}
+      <div className="setting">
+        <button
+          type="button"
+          role="switch"
+          aria-checked={settings.showVenueBadge}
+          className={`check${settings.showVenueBadge ? ' is-on' : ''}`}
+          data-testid="toggle-venue-badge"
+          onClick={() => onChange({ showVenueBadge: !settings.showVenueBadge })}
+        >
+          {t('settings.showVenueBadge')}
+          <span className="check__box" aria-hidden="true" />
+        </button>
+        <span className="setting__hint">{t('settings.showVenueBadgeHint')}</span>
+      </div>
 
       {/* follow mode */}
       <button

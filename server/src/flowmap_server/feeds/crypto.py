@@ -86,6 +86,11 @@ from flowmap_server.feeds.base import (
     DropCounters,
     FeedEvent,
 )
+from flowmap_server.feeds.crypto_liquidations import (
+    okx_inst_type,
+    run_liquidation_stream,
+    supplementary_liquidation_spec,
+)
 from flowmap_server.feeds.crypto_sink import BOOK_TOP_N, _BridgeSink, _PolledCCXTConnector
 
 __all__ = [
@@ -163,6 +168,14 @@ SEGMENTS: dict[str, frozenset[str]] = {
 # way the venue does.
 _LIQUIDATION: dict[str, frozenset[str]] = {
     "binance": frozenset({"usdm", "coinm"}),
+}
+
+# Venues whose public V5 liquidation channel is served by our supplementary
+# WebSocket client (feeds/crypto_liquidations.py) alongside the Crocodile
+# orderbook/trade connector: Bybit linear/inverse (`allLiquidation.{sym}`) and
+# OKX derivative contracts (`liquidation-orders`).
+_SUPPLEMENTARY_LIQUIDATION: dict[str, frozenset[str]] = {
+    "bybit": frozenset({"linear", "inverse"}),
 }
 
 # Venues that deliver liquidations WITHOUT a dedicated channel: Deribit flags
@@ -377,7 +390,14 @@ class CryptoFeed:
         # on the trades stream we already take, so it earns the marker without
         # a channel.
         self._liquidation = market in _LIQUIDATION.get(exchange, frozenset())
-        emits_liquidation = self._liquidation or exchange in _LIQUIDATION_VIA_TRADES
+        self._supplementary_liquidation = market in _SUPPLEMENTARY_LIQUIDATION.get(
+            exchange, frozenset()
+        ) or (exchange == "okx" and okx_inst_type(symbol) is not None)
+        emits_liquidation = (
+            self._liquidation
+            or self._supplementary_liquidation
+            or exchange in _LIQUIDATION_VIA_TRADES
+        )
         # markers reflect what the client can actually receive (claiming less than
         # the venue delivers is as misleading as claiming more), and a snapshot-driven
         # venue cannot detect a sequence gap.
@@ -561,6 +581,16 @@ class CryptoFeed:
             runner = asyncio.create_task(
                 self._drive(conn, queue), name=f"crypto-feed-{self.market}:{self.symbol}"
             )
+            liq_task: asyncio.Task[None] | None = None
+            if self._owns_connector and self._supplementary_liquidation:
+                spec = supplementary_liquidation_spec(
+                    self.exchange, self._market_kw, self._connector_symbol
+                )
+                if spec is not None:
+                    liq_task = asyncio.create_task(
+                        run_liquidation_stream(spec, queue.put_nowait),
+                        name=f"crypto-liq-{self.market}:{self._connector_symbol}",
+                    )
         except BaseException:
             if capture is not None:
                 await capture.close()
@@ -589,6 +619,10 @@ class CryptoFeed:
                     return
                 yield ev
         finally:
+            if liq_task is not None:
+                liq_task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await liq_task
             runner.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await runner

@@ -371,4 +371,25 @@ describe('time-axis clock', () => {
   it('adds milliseconds on a sub-second step, as the session clock does', () => {
     expect(timeAxisLabelFormatter(250_000_000n, { pref: 'utc', exchangeZone: 'UTC' })(1_500_000_000n)).toBe('00:00:01.500');
   });
+
+  it('includes compact date boundaries on multi-day wall-clock windows while leaving single-day windows unchanged', () => {
+    const clock: TimeAxisClock = { pref: 'utc', exchangeZone: 'UTC' };
+    const singleDay = new GridMap(
+      { colOffset: 0, colScale: 3600, rowOffset: 0, rowScale: 10 },
+      DIMS,
+      { anchorSeq: 0, anchorT0Ns: BigInt(Date.UTC(2026, 10, 26, 12, 0, 0)) * 1_000_000n, dtNs: 1_000_000_000 },
+      { p0: 0, step: 0.5 },
+    );
+    const singleLabels = timeAxisModel(singleDay, 800, clock).map(l => l.label);
+    expect(singleLabels.every(l => /^\d{2}:\d{2}:\d{2}$/.test(l))).toBe(true);
+
+    const multiDay = new GridMap(
+      { colOffset: 0, colScale: 1440, rowOffset: 0, rowScale: 10 },
+      DIMS,
+      { anchorSeq: 0, anchorT0Ns: BigInt(Date.UTC(2026, 10, 25, 22, 0, 0)) * 1_000_000n, dtNs: 60_000_000_000 },
+      { p0: 0, step: 0.5 },
+    );
+    const multiLabels = timeAxisModel(multiDay, 800, clock).map(l => l.label);
+    expect(multiLabels.some(l => /[A-Za-z]/.test(l))).toBe(true);
+  });
 });

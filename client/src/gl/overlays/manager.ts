@@ -446,7 +446,8 @@ export class OverlayManager {
     // Separate opaque bottom strip for traded volume bars.
     const stripH = volumeStripHeight(ctx.dims.cssH / (1 - VOLBAR_HEIGHT_FRAC));
     const volumeCanvas = this.volumeText.canvas;
-    volumeCanvas.style.display = this.visibility.volume ? '' : 'none';
+    const wantDisplay = this.visibility.volume ? '' : 'none';
+    if (volumeCanvas.style.display !== wantDisplay) volumeCanvas.style.display = wantDisplay;
     if (this.visibility.volume) {
       const height = `${stripH}px`;
       if (volumeCanvas.style.height !== height) volumeCanvas.style.height = height;

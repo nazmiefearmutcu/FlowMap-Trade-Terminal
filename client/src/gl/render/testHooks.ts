@@ -274,6 +274,7 @@ export class TestHooks {
 
   /** Set the view directly from edge/scale form (e2e framing). Follow off. */
   setViewForTest(colOffset: number, colScale: number, rowOffset: number, rowScale: number): void {
+    this.follow.initialTimeFramed = true;
     this.camera.state = {
       colCenter: colOffset + colScale / 2,
       colSpan: colScale,

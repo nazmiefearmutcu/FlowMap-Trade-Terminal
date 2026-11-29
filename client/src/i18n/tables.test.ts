@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
 import { en as baseEn } from './en';
+import { cryptoUpgradeEn, cryptoUpgradeTr } from './cryptoUpgradeText';
 import { tFor } from './index';
 import { optionChainEn, optionChainTr } from './optionChainText';
 import { realBookEn, realBookTr } from './realBookText';
+import { shellChromeEn, shellChromeTr } from './shellChromeText';
 import { en, tr } from './tables';
 import { tr as baseTr } from './tr';
 import { eurexEn, eurexTr } from './eurexText';
@@ -13,6 +15,8 @@ const FEATURES: ReadonlyArray<readonly [Record<string, string>, Record<string, s
   [optionChainEn, optionChainTr],
   [realBookEn, realBookTr],
   [eurexEn, eurexTr],
+  [cryptoUpgradeEn, cryptoUpgradeTr],
+  [shellChromeEn, shellChromeTr],
 ];
 
 describe('merged string tables', () => {

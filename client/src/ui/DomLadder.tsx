@@ -41,11 +41,13 @@ import { MODE_SYNTH_PROFILE, type EpochParams } from '../proto/types';
 import { depthTier, isRecordedDensity, type DepthTier } from './DomLadderTier';
 import { priceToRow, rowToPrice, scaleFromEpoch, stepAtRow, type PriceScale } from '../gl/priceScale';
 import { bookSessionKey, type BookSnapshot } from '../state/bookStore';
+import { paperTradeStore, usePaperTradeState, type PaperOrder } from '../state/paperTradeStore';
 import { useFlowMapStore } from '../state/store';
 import { formatPrice, formatSizeCompact } from '../i18n/format';
 import { useT } from '../i18n/useT';
 import { LadderHeader } from './DomLadderHeader';
 import { ROW_H, clampRow, useBookSnapshot, useLockedWheel, useVisibleRowCount } from './DomLadderHooks';
+import { PaperTradeBar } from './PaperTradeBar';
 import './TradingPanels.css';
 import './DomLadder.css';
 
@@ -336,6 +338,9 @@ export function DomLadder(): JSX.Element {
   const status = useFlowMapStore((s) => s.status);
   const feedState = useFlowMapStore((s) => s.feedState);
   const mode = useFlowMapStore((s) => s.subscription?.mode ?? 'live');
+  const sub = useFlowMapStore((s) => s.subscription);
+  const paper = usePaperTradeState();
+  const paperScope = sub ? `${sub.market}:${sub.symbol}` : 'sim:SIM-DEMO';
   const rawSnap = useBookSnapshot();
   const snap = useMemo(
     () =>
@@ -442,7 +447,18 @@ export function DomLadder(): JSX.Element {
         midAvailable={model.midRow !== null}
         onToggleLock={toggleLock}
         onCenter={centerOnMid}
+        paperEnabled={paper.enabled}
+        onTogglePaper={paperTradeStore.toggleEnabled}
       />
+      {!collapsed && paper.enabled && (
+        <PaperTradeBar
+          scope={paperScope}
+          bidPx={snap.bbo?.bidPx ?? bookTopOfBook(snap, params)?.bidPx ?? null}
+          askPx={snap.bbo?.askPx ?? bookTopOfBook(snap, params)?.askPx ?? null}
+          lastPx={snap.trades[0]?.price ?? null}
+          priceDecimals={model.priceDecimals}
+        />
+      )}
       {!collapsed && (
         <LadderBody
           bodyRef={bodyRef}
@@ -455,6 +471,14 @@ export function DomLadder(): JSX.Element {
           midOffsetPx={midOffsetPx}
           totals={totals}
           emptyMsg={emptyMsg}
+          paperEnabled={paper.enabled}
+          paperScope={paperScope}
+          paperOrders={paper.enabled ? paper.orders.filter((o) => o.scope === paperScope) : []}
+          paperEntryPrice={
+            paper.enabled && paper.positions[paperScope] && Math.abs(paper.positions[paperScope].qty) > 1e-10
+              ? paper.positions[paperScope].avgEntry
+              : null
+          }
         />
       )}
     </section>
@@ -473,6 +497,10 @@ interface LadderBodyProps {
   midOffsetPx: number | null;
   totals: { bid: number; ask: number };
   emptyMsg: string;
+  paperEnabled: boolean;
+  paperScope: string;
+  paperOrders: readonly PaperOrder[];
+  paperEntryPrice: number | null;
 }
 
 /** The visible-sum summary and the rung list (or the empty message). */
@@ -487,6 +515,10 @@ function LadderBody({
   midOffsetPx,
   totals,
   emptyMsg,
+  paperEnabled,
+  paperScope,
+  paperOrders,
+  paperEntryPrice,
 }: LadderBodyProps) {
   const t = useT();
   return (
@@ -521,6 +553,10 @@ function LadderBody({
                 shape={shape}
                 priceDecimals={model.priceDecimals}
                 scale={scale}
+                paperEnabled={paperEnabled}
+                paperScope={paperScope}
+                paperOrders={paperOrders}
+                paperEntryPrice={paperEntryPrice}
               />
             ))}
           </>
@@ -535,19 +571,32 @@ interface LadderRowViewProps {
   shape: LadderShape;
   priceDecimals: number;
   scale: PriceScale | null;
+  paperEnabled: boolean;
+  paperScope: string;
+  paperOrders: readonly PaperOrder[];
+  paperEntryPrice: number | null;
 }
 
 /** One rung: the bid cell, the price, and the ask cell (a one-sided profile bar in profile mode). */
-function LadderRowView({ r, shape, priceDecimals: decimals, scale }: LadderRowViewProps) {
+function LadderRowView({
+  r, shape, priceDecimals: decimals, scale,
+  paperEnabled, paperScope, paperOrders, paperEntryPrice,
+}: LadderRowViewProps) {
   const t = useT();
+  const halfStep = scale ? stepAtRow(scale, r.row) * 0.501 : 0;
+  const near = (px: number): boolean => halfStep > 0 && Math.abs(px - r.price) <= halfStep;
+  const isEntry = paperEnabled && paperEntryPrice !== null && near(paperEntryPrice);
+  const bidOrders = paperEnabled ? paperOrders.filter((o) => o.side === 'buy' && near(o.price)) : [];
+  const askOrders = paperEnabled ? paperOrders.filter((o) => o.side === 'sell' && near(o.price)) : [];
+  const priceLabel = formatPrice(r.price, decimals);
   return (
     <div
       className={`ladder__row${r.isBestBid ? ' is-bestbid' : ''}${
         r.isBestAsk ? ' is-bestask' : ''
-      }`}
+      }${isEntry ? ' is-paper-entry' : ''}`}
       data-testid="ladder-row"
       data-row={r.row}
-      data-price={formatPrice(r.price, decimals)}
+      data-price={priceLabel}
       title={scale ? t('ladder.groupTitle', {
         low: formatPrice(rowToPrice(scale, r.row - 0.5), decimals),
         high: formatPrice(rowToPrice(scale, r.row + 0.5), decimals),
@@ -567,22 +616,60 @@ function LadderRowView({ r, shape, priceDecimals: decimals, scale }: LadderRowVi
         </div>
       ) : (
         <>
-          <div className="ladder__cell ladder__cell--bid">
+          <div
+            className={`ladder__cell ladder__cell--bid${paperEnabled ? ' ladder__cell--paper' : ''}`}
+            title={paperEnabled ? t('paper.bidHint', { price: priceLabel }) : undefined}
+            onClick={paperEnabled ? () => paperTradeStore.placeLimit(paperScope, 'buy', r.price) : undefined}
+          >
             <div
               className={`ladder__bar ladder__bar--bid${r.bidPct > 0 ? '' : ' is-empty'}`}
               style={{ width: `${r.bidPct}%` }}
             />
+            {bidOrders.map((o) => (
+              <button
+                key={o.id}
+                type="button"
+                className="ladder__paper-pill"
+                data-side="buy"
+                title={t('paper.cancelOrder')}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  paperTradeStore.cancelOrder(o.id);
+                }}
+              >
+                {o.qty} ×
+              </button>
+            ))}
             <span className="app-visually-hidden">{t('ladder.bidFull')}</span>
             <span className="ladder__sz">
               {fmtSz(r.bidSz)}
             </span>
           </div>
-          <div className="ladder__px">{formatPrice(r.price, decimals)}</div>
-          <div className="ladder__cell ladder__cell--ask">
+          <div className="ladder__px">{priceLabel}</div>
+          <div
+            className={`ladder__cell ladder__cell--ask${paperEnabled ? ' ladder__cell--paper' : ''}`}
+            title={paperEnabled ? t('paper.askHint', { price: priceLabel }) : undefined}
+            onClick={paperEnabled ? () => paperTradeStore.placeLimit(paperScope, 'sell', r.price) : undefined}
+          >
             <div
               className={`ladder__bar ladder__bar--ask${r.askPct > 0 ? '' : ' is-empty'}`}
               style={{ width: `${r.askPct}%` }}
             />
+            {askOrders.map((o) => (
+              <button
+                key={o.id}
+                type="button"
+                className="ladder__paper-pill"
+                data-side="sell"
+                title={t('paper.cancelOrder')}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  paperTradeStore.cancelOrder(o.id);
+                }}
+              >
+                {o.qty} ×
+              </button>
+            ))}
             <span className="app-visually-hidden">{t('ladder.askFull')}</span>
             <span className="ladder__sz">
               {fmtSz(r.askSz)}
@@ -590,7 +677,7 @@ function LadderRowView({ r, shape, priceDecimals: decimals, scale }: LadderRowVi
           </div>
         </>
       )}
-      {shape === 'profile' && <div className="ladder__px ladder__px--synth">{formatPrice(r.price, decimals)}</div>}
+      {shape === 'profile' && <div className="ladder__px ladder__px--synth">{priceLabel}</div>}
     </div>
   );
 }

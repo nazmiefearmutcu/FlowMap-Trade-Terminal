@@ -40,6 +40,7 @@ function topbar(
     exportNotice?: string | null;
     onDismissExportNotice?: () => void;
     onToggleIntel?: () => void;
+    showVenueBadge?: boolean;
   } = {},
 ): JSX.Element {
   return (
@@ -55,6 +56,7 @@ function topbar(
       exportNotice={exportProps.exportNotice ?? null}
       onDismissExportNotice={exportProps.onDismissExportNotice ?? noop}
       streamClock={streamClock}
+      showVenueBadge={exportProps.showVenueBadge}
     />
   );
 }
@@ -202,11 +204,19 @@ describe('TopBar capability badges', () => {
 });
 
 describe('TopBar venue chip (~106 venues — the asset class is no longer an address)', () => {
+  it('hides the venue chip by default when showVenueBadge is omitted or false', () => {
+    act(() =>
+      useFlowMapStore.setState({ subscription: { market: 'binance-spot', symbol: 'ETHUSDT', mode: 'live', band: 'native' } }),
+    );
+    const { container } = render(topbar());
+    expect(container.querySelector('[data-testid="venue"]')).toBeNull();
+  });
+
   it('names the crypto venue actually subscribed, not just "Crypto"', () => {
     act(() =>
       useFlowMapStore.setState({ subscription: { market: 'binance-usdm', symbol: 'BTCUSDT', mode: 'live', band: 'native' } }),
     );
-    const { container } = render(topbar());
+    const { container } = render(topbar(null, { showVenueBadge: true }));
     const venue = container.querySelector('[data-testid="venue"]')!;
     expect(venue.textContent).toContain('binance-usdm');
     expect(venue.textContent).toContain('BTCUSDT');
@@ -218,7 +228,7 @@ describe('TopBar venue chip (~106 venues — the asset class is no longer an add
 
   it('keeps the group word for equity and sim, where the group IS the venue', () => {
     act(() => useFlowMapStore.setState({ subscription: { market: 'equity', symbol: 'AAPL', mode: 'live', band: 'native' } }));
-    const { container } = render(topbar());
+    const { container } = render(topbar(null, { showVenueBadge: true }));
     const venue = container.querySelector('[data-testid="venue"]')!;
     expect(venue.textContent).toContain('Equity');
     expect(venue.classList.contains('venue--equity')).toBe(true);
@@ -229,7 +239,7 @@ describe('TopBar venue chip (~106 venues — the asset class is no longer an add
     act(() =>
       useFlowMapStore.setState({ subscription: { market: 'binance-usdm', symbol: 'BTCUSDT', mode: 'live', band: 'native' } }),
     );
-    const { container } = render(topbar());
+    const { container } = render(topbar(null, { showVenueBadge: true }));
     const title = container.querySelector('[data-testid="venue"]')!.getAttribute('title') ?? '';
     expect(title).toContain('Kripto');
     expect(title).not.toMatch(/\bcrypto\b/);
@@ -252,7 +262,7 @@ describe('TopBar venue chip (~106 venues — the asset class is no longer an add
   });
 
   it('defaults to the sim venue with no subscription', () => {
-    const { container } = render(topbar());
+    const { container } = render(topbar(null, { showVenueBadge: true }));
     const venue = container.querySelector('[data-testid="venue"]')!;
     expect(venue.textContent).toContain('Sim');
     expect(venue.textContent).toContain('SIM-DEMO');

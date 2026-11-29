@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useRef, useState, type CSSProperties } from 'react';
 
 // Stylesheet order. The cascade follows module evaluation order, and several
 // shell stylesheets share selectors at equal specificity, so the order the
@@ -32,6 +32,8 @@ import { useTheme } from './theme';
 import { useIntelligenceStore } from './state/intelligenceStore';
 import { MarketStrip } from './ui/MarketStrip';
 import { DeskToolbar } from './ui/DeskToolbar';
+import { PaneResizer } from './ui/PaneResizer';
+import { SecondaryChartPane } from './ui/SecondaryChartPane';
 import { Timeline } from './ui/Timeline';
 import { TopBar } from './ui/TopBar';
 import type { SymbolSearchHandle } from './ui/SymbolSearch';
@@ -97,9 +99,11 @@ export function App() {
   // The symbol a Retry should reconnect to (set only by Retry, read once).
   const retryTargetRef = useRef<{ market: string; symbol: string } | null>(null);
 
-  const [settings, setSettings] = useState<FlowMapSettings>(() =>
-    loadSettings(safeLocalStorage()),
-  );
+  const [settings, setSettings] = useState<FlowMapSettings>(() => ({
+    ...loadSettings(safeLocalStorage()),
+    follow: true,
+    followPrice: true,
+  }));
   const [settingsOpen, setSettingsOpen] = useState(false);
   const { desk, setDesk, selectDesk, toggleRail, deskStyle } = useDeskLayout(settings, setSettings);
   const intelDrawerOpen = useIntelligenceStore((s) => s.drawerOpen);
@@ -206,9 +210,15 @@ export function App() {
   // toolbar label). The store's subscription is the source of truth.
   const activeSymbol = subscription?.symbol ?? SIM_SYMBOL;
   const activeMarket = subscription?.market ?? SIM_MARKET;
+  const [splitOpen, setSplitOpen] = useState(false);
+  const [splitWidth, setSplitWidth] = useState(360);
+  const rootStyle = {
+    ...deskStyle,
+    '--desk-split-width': `${splitWidth}px`,
+  } as CSSProperties;
 
   return (
-    <div className="app" data-desk-root data-desk-layout={desk.layout} style={deskStyle}>
+    <div className="app" data-desk-root data-desk-layout={desk.layout} style={rootStyle}>
       <TopBar
         ref={searchRef}
         onSelectSymbol={onSelectSymbol}
@@ -222,13 +232,20 @@ export function App() {
         exportNotice={exportNotice}
         onDismissExportNotice={dismissExportNotice}
         streamClock={streamClock}
+        showVenueBadge={settings.showVenueBadge}
       />
       <MarketStrip rendererRef={rendererRef} />
       <DeskToolbar rendererRef={rendererRef} settings={settings} layout={desk.layout} onLayout={selectDesk}
-        onChange={applyPatch} onToggleFollow={onToggleFollowKey} onTrack={onTrackPrice} onFit={() => {
-          rendererRef.current?.setTimeWindowMs(null);
-          rendererRef.current?.setPriceFollow('fit');
-          if (useFlowMapStore.getState().subscription?.mode !== 'replay') setSettings(prev => ({ ...prev, followPrice: true }));
+        onChange={applyPatch} onToggleFollow={onToggleFollowKey} onTrack={onTrackPrice}
+        splitOpen={splitOpen} onToggleSplit={() => setSplitOpen((v) => !v)}
+        onFit={() => {
+          const live = useFlowMapStore.getState().subscription?.mode !== 'replay';
+          if (live) {
+            rendererRef.current?.fitLiveView();
+            setSettings(prev => (prev.follow && prev.followPrice ? prev : { ...prev, follow: true, followPrice: true }));
+          } else {
+            rendererRef.current?.setPriceFollow('fit');
+          }
         }} />
 
       <main className="workspace">
@@ -262,6 +279,24 @@ export function App() {
           onSelectSymbol={onSelectSymbol}
           onSearchSymbols={openSymbolSearch}
         />
+        {splitOpen && (
+          <>
+            <PaneResizer
+              axis="x"
+              variable="--desk-split-width"
+              value={splitWidth}
+              min={240}
+              max={640}
+              label={t('multichart.toggle')}
+              onCommit={setSplitWidth}
+            />
+            <SecondaryChartPane
+              activeMarket={activeMarket}
+              activeSymbol={activeSymbol}
+              onClose={() => setSplitOpen(false)}
+            />
+          </>
+        )}
         {settings.railVisible && (
           <RightRail desk={desk} setDesk={setDesk} bigTradeUsd={settings.bigTradeUsd}
             activeKey={`${activeMarket}:${activeSymbol}`} onSelectSymbol={onSelectSymbol} />
@@ -281,6 +316,7 @@ export function App() {
         intelOpen={intelDrawerOpen}
         activeMarket={activeMarket}
         activeSymbol={activeSymbol}
+        onSelectSymbol={onSelectSymbol}
         onCloseIntel={() => setIntelDrawerOpen(false)}
         onOpenSources={() => {
           setIntelDrawerOpen(false);

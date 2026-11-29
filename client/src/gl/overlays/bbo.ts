@@ -31,8 +31,11 @@ export interface BboState {
   source: BboSource;
 }
 
-/** Minimum vertical distance (CSS px) between the ask and bid badges (a size-10 badge with 3 px pad is 16 px tall). */
+/** Minimum vertical distance (CSS px) between the ask and bid badges (a size-10 badge with 2 px pad is 14 px tall). */
 const BADGE_PITCH_PX = 16;
+const TOUCH_LINE_ALPHA = 0.45;
+const TOUCH_EDGE_ALPHA = 0.9;
+const SPREAD_BAND_ALPHA = 0.06;
 
 interface BboLayout {
   ask: { y: number; cy: number } | null;
@@ -43,6 +46,11 @@ interface BboLayout {
 
 export class Bbo {
   private current: BboState | null = null;
+  private readonly askLineColor: [number, number, number, number] = [0, 0, 0, TOUCH_LINE_ALPHA];
+  private readonly bidLineColor: [number, number, number, number] = [0, 0, 0, TOUCH_LINE_ALPHA];
+  private readonly askEdgeColor: [number, number, number, number] = [0, 0, 0, TOUCH_EDGE_ALPHA];
+  private readonly bidEdgeColor: [number, number, number, number] = [0, 0, 0, TOUCH_EDGE_ALPHA];
+  private readonly spreadBandColor: [number, number, number, number] = [0, 0, 0, SPREAD_BAND_ALPHA];
 
   set(state: BboState | null): void {
     this.current = state;
@@ -94,9 +102,29 @@ export class Bbo {
     const lay = this.layout(frame);
     if (lay === null || (lay.ask === null && lay.bid === null)) return;
     const { gm, solid } = frame;
+    const ask = OVERLAY.ask.gl;
+    const bid = OVERLAY.bid.gl;
+    this.askLineColor[0] = ask[0]; this.askLineColor[1] = ask[1]; this.askLineColor[2] = ask[2];
+    this.bidLineColor[0] = bid[0]; this.bidLineColor[1] = bid[1]; this.bidLineColor[2] = bid[2];
     solid.begin();
-    if (lay.ask !== null) solid.addThickLine(-1, lay.ask.y, 1, lay.ask.y, 2.1, OVERLAY.ask.gl, gm.dims.cssW, gm.dims.cssH);
-    if (lay.bid !== null) solid.addThickLine(-1, lay.bid.y, 1, lay.bid.y, 2.1, OVERLAY.bid.gl, gm.dims.cssW, gm.dims.cssH);
+    if (lay.ask !== null) solid.addThickLine(-1, lay.ask.y, 1, lay.ask.y, 1.0, this.askLineColor, gm.dims.cssW, gm.dims.cssH);
+    if (lay.bid !== null) solid.addThickLine(-1, lay.bid.y, 1, lay.bid.y, 1.0, this.bidLineColor, gm.dims.cssW, gm.dims.cssH);
+    if (typeof solid.addRect === 'function') {
+      if (lay.ask !== null && lay.bid !== null && lay.ask.y > lay.bid.y) {
+        this.spreadBandColor[0] = bid[0]; this.spreadBandColor[1] = bid[1]; this.spreadBandColor[2] = bid[2];
+        solid.addRect(-1, lay.bid.y, 1, lay.ask.y, this.spreadBandColor);
+      }
+      const edgeLeft = 1 - gm.pxToClipW(22);
+      const halfH = gm.pxToClipH(1.6) * 0.5;
+      if (lay.ask !== null) {
+        this.askEdgeColor[0] = ask[0]; this.askEdgeColor[1] = ask[1]; this.askEdgeColor[2] = ask[2];
+        solid.addRect(edgeLeft, lay.ask.y - halfH, 1, lay.ask.y + halfH, this.askEdgeColor);
+      }
+      if (lay.bid !== null) {
+        this.bidEdgeColor[0] = bid[0]; this.bidEdgeColor[1] = bid[1]; this.bidEdgeColor[2] = bid[2];
+        solid.addRect(edgeLeft, lay.bid.y - halfH, 1, lay.bid.y + halfH, this.bidEdgeColor);
+      }
+    }
     solid.flush();
   }
 
@@ -113,7 +141,7 @@ export class Bbo {
       if (side === null) return;
       const sizeText = formatSizeReadout(sz);
       const label = `${key} ${formatPrice(price, decimals)}${sizeText !== '' ? ` ×${sizeText}` : ''}${tag}`;
-      text.badge(cssW - 3, cy, label, { align: 'right', color: colorCss, size: 10 }); // size-budget: dense price tag
+      text.badge(cssW - 5, cy, label, { align: 'right', color: colorCss, size: 10, pad: 2, radius: 3 }); // size-budget: dense price tag
     };
     emit(lay.ask, bbo.askPx, bbo.askSz, OVERLAY.ask.css, t('overlay.bbo.askSide'), lay.askCy);
     emit(lay.bid, bbo.bidPx, bbo.bidSz, OVERLAY.bid.css, t('overlay.bbo.bidSide'), lay.bidCy);

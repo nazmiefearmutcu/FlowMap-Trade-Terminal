@@ -14,6 +14,7 @@
  */
 
 import type { OverlayFrame } from './frame';
+import { splitTimeGapRuns } from './gapRuns';
 import { OVERLAY } from './palette';
 import type { BarColumn } from '../../proto/types';
 import { visibleColRange } from './coords';
@@ -72,33 +73,35 @@ export class Vwap {
     // Collect visible vertices in ascending column order (one per column).
     // `+0.5` = row-cell centre (the line family must sit on the
     // density cell the heatmap paints, matching the bubbles and markers).
-    const pts: Array<{ x: number; y: number }> = [];
+    const pts: Array<{ col: number; x: number; y: number }> = [];
     for (let c = range.lo; c <= range.hi; c++) {
       const e = this.bars.get(c);
       if (e === undefined) continue;
       const v = sessionVwap(e.num, e.den);
       if (!Number.isFinite(v)) continue;
-      pts.push({ x: gm.clipX(c + 0.5), y: gm.clipY(gm.priceEventToRow(v)) });
+      pts.push({ col: c, x: gm.clipX(c + 0.5), y: gm.clipY(gm.priceEventToRow(v)) });
     }
     if (pts.length === 0) return;
 
     const segments: TraceSegment[] = [];
-    if (frame.pixelStyle) {
-      for (let i = 1; i < pts.length; i++) {
-        const prev = pts[i - 1];
-        const curr = pts[i];
-        segments.push({ x0: prev.x, y0: prev.y, x1: curr.x, y1: prev.y });
-        if (curr.y !== prev.y) segments.push({ x0: curr.x, y0: prev.y, x1: curr.x, y1: curr.y });
+    for (const run of splitTimeGapRuns(pts, gm)) {
+      if (run.length === 1) {
+        const dx = gm.pxToClipW(3);
+        segments.push({ x0: run[0].x - dx, y0: run[0].y, x1: run[0].x + dx, y1: run[0].y });
+        continue;
       }
-    } else {
-      for (let i = 1; i < pts.length; i++) {
-        segments.push({ x0: pts[i - 1].x, y0: pts[i - 1].y, x1: pts[i].x, y1: pts[i].y });
+      if (frame.pixelStyle) {
+        for (let i = 1; i < run.length; i++) {
+          const prev = run[i - 1];
+          const curr = run[i];
+          segments.push({ x0: prev.x, y0: prev.y, x1: curr.x, y1: prev.y });
+          if (curr.y !== prev.y) segments.push({ x0: curr.x, y0: prev.y, x1: curr.x, y1: curr.y });
+        }
+      } else {
+        for (let i = 1; i < run.length; i++) {
+          segments.push({ x0: run[i - 1].x, y0: run[i - 1].y, x1: run[i].x, y1: run[i].y });
+        }
       }
-    }
-    // A single visible vertex: draw a short dash so it's still visible.
-    if (pts.length === 1) {
-      const dx = gm.pxToClipW(3);
-      segments.push({ x0: pts[0].x - dx, y0: pts[0].y, x1: pts[0].x + dx, y1: pts[0].y });
     }
     solid.begin();
     // The violet core sits over the hot end of the density ramp, so it gets the

@@ -163,6 +163,38 @@ export function CvdPane({ rendererRef }: CvdPaneProps): JSX.Element {
     let pollTimer = 0;
     let lastSig = '';
     let idleStep = 0;
+    let subRenderer: Renderer | null = null;
+    let unsubView: (() => void) | null = null;
+    let cachedThemeKey: string | null = null;
+    let cachedInk: CvdInk | null = null;
+    let cachedMono = '';
+    const getThemeInk = (themeKey: string): { ink: CvdInk; mono: string } => {
+      if (cachedInk !== null && cachedThemeKey === themeKey) {
+        return { ink: cachedInk, mono: cachedMono };
+      }
+      const cs = getComputedStyle(canvas);
+      cachedInk = resolveCvdInk((name) => cs.getPropertyValue(name));
+      cachedMono = cs.getPropertyValue('--font-mono').trim();
+      cachedThemeKey = themeKey;
+      return { ink: cachedInk, mono: cachedMono };
+    };
+    const wakeForView = (): void => {
+      if (pollTimer) {
+        window.clearTimeout(pollTimer);
+        pollTimer = 0;
+      }
+      idleStep = 0;
+      if (!raf) raf = requestAnimationFrame(draw);
+    };
+    const syncSubscription = (r: Renderer | null): void => {
+      if (r === subRenderer) return;
+      unsubView?.();
+      unsubView = null;
+      subRenderer = r;
+      if (r && typeof r.onViewChanged === 'function') {
+        unsubView = r.onViewChanged(wakeForView);
+      }
+    };
     // Idle backoff: a CHANGED frame re-arms at the next animation frame; an
     // unchanged one doubles its wait (capped) so an idle pane polls a few times
     // a second instead of spinning rAF at 60 fps with nothing to paint. Any
@@ -176,6 +208,7 @@ export function CvdPane({ rendererRef }: CvdPaneProps): JSX.Element {
         raf = requestAnimationFrame(draw);
       } else {
         pollTimer = window.setTimeout(() => {
+          pollTimer = 0;
           raf = requestAnimationFrame(draw);
         }, wait);
       }
@@ -188,6 +221,7 @@ export function CvdPane({ rendererRef }: CvdPaneProps): JSX.Element {
       r: Renderer | null,
       tl: ReturnType<Renderer['timeline']> | null,
       cap: string | null,
+      themeKey: string,
       cssW: number,
       cssH: number,
       dpr: number,
@@ -201,22 +235,21 @@ export function CvdPane({ rendererRef }: CvdPaneProps): JSX.Element {
       }
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, cssW, cssH);
-      // Resolve ground + ink from the live chart tokens each paint, so a
+      // Resolve ground + ink from the live chart tokens (cached per theme), so a
       // themed light ground gets ink that is actually visible on it.
-      const ink = resolveCvdInk((name) => getComputedStyle(canvas).getPropertyValue(name));
+      const { ink, mono } = getThemeInk(themeKey);
       ctx.fillStyle = ink.ground;
       ctx.fillRect(0, 0, cssW, cssH);
 
       // Top-left tag on a small ground plate so it stays legible over the fill.
       // The bundled mono token, so the tag matches the rest of the window's type.
-      const mono = getComputedStyle(canvas).getPropertyValue('--font-mono').trim();
       ctx.font = `10px ${mono || 'ui-monospace, monospace'}`;
       ctx.textBaseline = 'top';
       ctx.textAlign = 'left';
       ctx.fillStyle = ink.tagPlate;
-      ctx.fillRect(4, 2, 28, 13);
+      ctx.fillRect(4, 3, 30, 14);
       ctx.fillStyle = ink.series;
-      ctx.fillText('CVD', 7, 4);
+      ctx.fillText('CVD', 7, 5);
 
       // Honesty: no usable aggressor side → don't draw a fake flat zero. The
       // reason is a DOM status line, so screen readers hear it (the canvas is aria-hidden).
@@ -302,13 +335,16 @@ export function CvdPane({ rendererRef }: CvdPaneProps): JSX.Element {
       ctx.stroke();
 
       // Baseline "0" marker on a small ground plate (drawn over the fill, so it
-      // stays readable when the wash covers the baseline side).
+      // stays readable when the wash covers the baseline side). Step right of the
+      // top-left `CVD` badge and clamp vertically so `0` never clips or collides.
+      const zeroX = zeroY < 30 ? 38 : 4;
+      const zeroBoxTop = Math.min(Math.max(zeroY - 13, 3), Math.max(3, cssH - 15));
       ctx.fillStyle = ink.tagPlate;
-      ctx.fillRect(3, zeroY - 13, 13, 12);
+      ctx.fillRect(zeroX - 1, zeroBoxTop, 13, 12);
       ctx.fillStyle = ink.axis;
       ctx.textAlign = 'left';
-      ctx.textBaseline = 'bottom';
-      ctx.fillText('0', 6, zeroY - 2);
+      ctx.textBaseline = 'top';
+      ctx.fillText('0', zeroX + 2, zeroBoxTop + 1);
 
       // Latest value pill pinned to the right edge at the line end (the axis
       // pill grammar: solid series plate, ground text) — readable over both the
@@ -346,7 +382,9 @@ export function CvdPane({ rendererRef }: CvdPaneProps): JSX.Element {
     };
 
     const draw = (): void => {
+      raf = 0;
       const r = rendererRef.current;
+      syncSubscription(r);
       const dpr = Math.max(1, Math.min(3, window.devicePixelRatio || 1));
       const cssW = sizeObserver ? paneWidth : canvas.clientWidth;
       const cssH = sizeObserver ? paneHeight : canvas.clientHeight;
@@ -368,7 +406,7 @@ export function CvdPane({ rendererRef }: CvdPaneProps): JSX.Element {
           : `${cssW}x${cssH}|${dpr}|${cap}|${themeKey}|empty`;
         if (sig !== lastSig) {
           lastSig = sig;
-          paint(ready ? r : null, ready ? tl : null, cap, cssW, cssH, dpr);
+          paint(ready ? r : null, ready ? tl : null, cap, themeKey, cssW, cssH, dpr);
           painted = true;
         }
       }
@@ -377,6 +415,9 @@ export function CvdPane({ rendererRef }: CvdPaneProps): JSX.Element {
 
     scheduleNext(true); // first frame at full rate; the signature throttles after
     return () => {
+      unsubView?.();
+      unsubView = null;
+      subRenderer = null;
       cancelAnimationFrame(raf);
       window.clearTimeout(pollTimer);
       sizeObserver?.disconnect();

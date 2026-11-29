@@ -36,8 +36,16 @@ export function sameFlowSummary(a: TradeFlowSummary | null, b: TradeFlowSummary)
   return (Object.keys(b) as Array<keyof TradeFlowSummary>).every((key) => a[key] === b[key]);
 }
 
-export function OrderFlowPanel(): JSX.Element {
+interface OrderFlowPanelProps {
+  collapsed?: boolean;
+  onToggleCollapsed?: () => void;
+}
+
+export function OrderFlowPanel({ collapsed, onToggleCollapsed }: OrderFlowPanelProps = {}): JSX.Element {
   const t = useT();
+  const [localCollapsed, setLocalCollapsed] = useState(false);
+  const isCollapsed = collapsed ?? localCollapsed;
+  const toggleCollapsed = onToggleCollapsed ?? (() => setLocalCollapsed((v) => !v));
   const [seconds, setSeconds] = useState(30);
   const [flow, setFlow] = useState<TradeFlowSummary | null>(null);
   const [snap, setSnap] = useState(getSnapshot);
@@ -86,15 +94,28 @@ export function OrderFlowPanel(): JSX.Element {
   const depthShare = depth && totalDepth > 0 ? depth.bid / totalDepth * 100 : 50;
   const warming = !flow || flow.coverageMs < seconds * 1000;
   const source = flow?.inferred ? t('desk.inferredSide') : flow?.exchange ? t('desk.exchangeSide') : t('desk.sideUnavailable');
-  return <section className="panel flow-panel" data-testid="orderflow-panel">
-    <header className="panel__header"><h2 className="panel__heading"><span className="panel__title">{t('desk.flow')}</span></h2>
+  return <section className={`panel flow-panel${isCollapsed ? ' is-collapsed' : ''}`} data-testid="orderflow-panel">
+    <header className="panel__header">
+      <h2 className="panel__heading">
+        <button
+          type="button"
+          className="panel__collapse"
+          aria-expanded={!isCollapsed}
+          aria-label={t('flow.collapseAria')}
+          onClick={toggleCollapsed}
+          data-testid="flow-collapse"
+        >
+          <span className="panel__chevron" aria-hidden="true">{isCollapsed ? '▸' : '▾'}</span>
+          <span className="panel__title">{t('desk.flow')}</span>
+        </button>
+      </h2>
       <div className="desk-window" role="group" aria-label={t('desk.flowWindow')}>
         {[5, 30, 60].map(n => <button type="button" key={n} aria-pressed={seconds === n} onClick={() => {
           setSeconds(n); setFlow(accumulator.current.summary(n * 1000, performance.now(), mode === 'replay'));
         }}>{n}{t('unit.s')}</button>)}
       </div>
     </header>
-    <div className="flow-panel__body">
+    {!isCollapsed && <div className="flow-panel__body">
       <div className="flow-panel__context"><span>{mode === 'replay' ? t('desk.replayFlow') : t('desk.receivedFlow')}</span><span>{status === 'live' ? source : t('desk.flowOffline')}</span></div>
       <div className="flow-panel__delta"><span>{t('desk.delta')}</span><strong data-testid="flow-delta" data-side={flow && flow.delta < 0 ? 'sell' : 'buy'}>{flow && known > 0 ? `${flow.delta < 0 ? '−' : flow.delta > 0 ? '+' : ''}${fmtSz(Math.abs(flow.delta)) || '0'}` : '—'}</strong>
         <span>{warming ? `${t('desk.collecting')} ${formatFixed((flow?.coverageMs ?? 0) / 1000, 0)}/${seconds}${t('unit.s')}` : `${formatNumber(flow?.count ?? 0)} ${t('desk.prints')}`}</span></div>
@@ -110,6 +131,6 @@ export function OrderFlowPanel(): JSX.Element {
       {depth && <><div className="flow-panel__balance flow-panel__balance--depth"><span style={{ width: `${depthShare}%` }} /></div>
         <div className="flow-panel__depth-values"><span className="is-buy">{fmtSz(depth.bid) || '0'}</span><span>{formatFixed(depthShare, 0)}% {t('desk.bidShare')}</span><span className="is-sell">{fmtSz(depth.ask) || '0'}</span></div></>}
       {capability !== null && capability.tape !== 'tick' && <div className="flow-panel__note">{t('desk.sampledTape')}</div>}
-    </div>
+    </div>}
   </section>;
 }

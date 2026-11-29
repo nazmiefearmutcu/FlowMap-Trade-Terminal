@@ -188,6 +188,26 @@ describe('overlap thinning', () => {
     expect(xs.length).toBeGreaterThanOrEqual(1);
     expect(xs.length).toBeLessThan(9);
   });
+
+  it('keeps surviving bubble count invariant while panning across pixel cell boundaries', () => {
+    const b = new Bubbles({ refSize: 1 });
+    for (let i = 0; i < 12; i++) {
+      b.add({ ts_ns: tsOfCol(5 + i * 0.045), price: 5 + (i % 2) * 0.1, size: 1, side: i % 2 } as never);
+    }
+    const counts: number[] = [];
+    for (let step = 0; step < 20; step++) {
+      const xs: number[] = [];
+      const shifted = new GridMap(
+        { colOffset: step * 0.02, colScale: 10, rowOffset: 0, rowScale: 100 },
+        { drawW: 800, drawH: 400, cssW: 800, cssH: 400 },
+        { anchorSeq: 5, anchorT0Ns: ANCHOR, dtNs: DT },
+        { p0: 0, step: 0.5 },
+      );
+      b.draw({ gm: shifted, points: sink(xs), resident: null } as unknown as OverlayFrame);
+      counts.push(xs.length);
+    }
+    expect(new Set(counts).size).toBe(1);
+  });
 });
 
 describe('sessionVwap (cumulative num/den)', () => {

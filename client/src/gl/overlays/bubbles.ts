@@ -147,6 +147,8 @@ export function bubbleAlpha(c: RGBA): number {
 
 /** Overlap-thinning occupancy cell size, CSS px. */
 const THIN_CELL = 8;
+/** Occupants tracked per 8 px cell so close survivors never overwrite each other. */
+const THIN_SLOTS = 2;
 /** Radius-sum fraction within which a print is treated as already marked. */
 const THIN_FRAC = 0.5;
 
@@ -177,10 +179,15 @@ export class Bubbles {
   // Overlap-thinning scratch: a generation-stamped occupancy grid over the CSS
   // surface (no per-frame clear, no allocation after the first frame).
   private thinGen: Int32Array | null = null;
+  private thinCount: Uint8Array | null = null;
   private thinData: Float32Array | null = null;
   private thinFrame = 0;
   private thinCellsW = 0;
   private thinCellsH = 0;
+  private thinOriginX = 0;
+  private thinOriginY = 0;
+  private thinBaseX = 0;
+  private thinBaseY = 0;
 
   constructor(opts: BubbleOptions = {}) {
     this.opts = { ...DEFAULTS, ...opts };
@@ -316,13 +323,20 @@ export class Bubbles {
 
   /** Reset the occupancy grid generation for a frame (no clearing pass). */
   private beginThin(gm: OverlayFrame['gm']): void {
-    const cellsW = Math.max(1, Math.ceil(gm.dims.cssW / THIN_CELL) + 2);
-    const cellsH = Math.max(1, Math.ceil(gm.dims.cssH / THIN_CELL) + 2);
+    const ox = gm.cssX(0);
+    const oy = gm.cssY(0);
+    this.thinOriginX = Number.isFinite(ox) ? ox : 0;
+    this.thinOriginY = Number.isFinite(oy) ? oy : 0;
+    this.thinBaseX = Math.floor(-this.thinOriginX / THIN_CELL) - 1;
+    this.thinBaseY = Math.floor(-this.thinOriginY / THIN_CELL) - 1;
+    const cellsW = Math.max(1, Math.ceil(gm.dims.cssW / THIN_CELL) + 3);
+    const cellsH = Math.max(1, Math.ceil(gm.dims.cssH / THIN_CELL) + 3);
     if (this.thinGen === null || this.thinCellsW !== cellsW || this.thinCellsH !== cellsH) {
       this.thinCellsW = cellsW;
       this.thinCellsH = cellsH;
       this.thinGen = new Int32Array(cellsW * cellsH);
-      this.thinData = new Float32Array(cellsW * cellsH * 3);
+      this.thinCount = new Uint8Array(cellsW * cellsH);
+      this.thinData = new Float32Array(cellsW * cellsH * THIN_SLOTS * 3);
       this.thinFrame = 0;
     }
     if (this.thinFrame >= 0x7ffffffe) {
@@ -334,37 +348,50 @@ export class Bubbles {
 
   /**
    * True when a NEWER drawn bubble already covers this print's centre. O(1):
-   * probe the 3×3 neighbourhood of the print's 8 px CSS cell; compare centre
-   * distance against `THIN_FRAC · (rNew + rDrawn)`. Records the print when free.
+   * probe the 3×3 neighbourhood of the world-anchored 8 px CSS cell; compare
+   * centre distance against `THIN_FRAC · (rNew + rDrawn)`. World-anchored cell
+   * phase + multi-slot storage stop bubbles from blinking when panning/gliding.
    */
   private thinned(gm: OverlayFrame['gm'], colf: number, rowf: number, rPx: number): boolean {
     const gen = this.thinGen;
+    const count = this.thinCount;
     const data = this.thinData;
-    if (gen === null || data === null) return false;
+    if (gen === null || count === null || data === null) return false;
     const px = gm.cssX(colf);
     const py = gm.cssY(rowf);
-    const ix = Math.floor(px / THIN_CELL) + 1;
-    const iy = Math.floor(py / THIN_CELL) + 1;
+    const ix = Math.floor((px - this.thinOriginX) / THIN_CELL) - this.thinBaseX;
+    const iy = Math.floor((py - this.thinOriginY) / THIN_CELL) - this.thinBaseY;
     const w = this.thinCellsW;
     for (let oy = -1; oy <= 1; oy++) {
       const row = (iy + oy) * w;
       for (let ox = -1; ox <= 1; ox++) {
         const cell = row + ix + ox;
         if (cell < 0 || cell >= gen.length || gen[cell] !== this.thinFrame) continue;
-        const o = cell * 3;
-        const dx = px - data[o];
-        const dy = py - data[o + 1];
-        const lim = THIN_FRAC * (rPx + data[o + 2]);
-        if (dx * dx + dy * dy < lim * lim) return true;
+        const n = count[cell];
+        const base = cell * THIN_SLOTS;
+        for (let k = 0; k < n; k++) {
+          const o = (base + k) * 3;
+          const dx = px - data[o];
+          const dy = py - data[o + 1];
+          const lim = THIN_FRAC * (rPx + data[o + 2]);
+          if (dx * dx + dy * dy < lim * lim) return true;
+        }
       }
     }
     if (ix >= 0 && ix < w && iy >= 0 && iy < this.thinCellsH) {
       const cell = iy * w + ix;
-      gen[cell] = this.thinFrame;
-      const o = cell * 3;
-      data[o] = px;
-      data[o + 1] = py;
-      data[o + 2] = rPx;
+      if (gen[cell] !== this.thinFrame) {
+        gen[cell] = this.thinFrame;
+        count[cell] = 0;
+      }
+      const slot = count[cell];
+      if (slot < THIN_SLOTS) {
+        const o = (cell * THIN_SLOTS + slot) * 3;
+        data[o] = px;
+        data[o + 1] = py;
+        data[o + 2] = rPx;
+        count[cell] = slot + 1;
+      }
     }
     return false;
   }

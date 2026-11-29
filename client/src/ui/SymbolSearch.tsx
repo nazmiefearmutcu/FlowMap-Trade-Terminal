@@ -84,6 +84,10 @@ function SymbolSearchTrigger({ triggerRef, current, singleKeys, onOpen }: {
   onOpen: () => void;
 }): JSX.Element {
   const t = useT();
+  const displaySymbol = current.includes(':') ? current.slice(current.indexOf(':') + 1) : current;
+  const shortcutHint = singleKeys
+    ? t('search.openTitle', { chord: searchChord() })
+    : t('search.openTitleNoSlash', { chord: searchChord() });
   return (
     <button
       type="button"
@@ -92,14 +96,12 @@ function SymbolSearchTrigger({ triggerRef, current, singleKeys, onOpen }: {
       data-testid="symbol-search-trigger"
       onClick={onOpen}
       aria-label={t('search.openAria')}
-      title={singleKeys
-        ? t('search.openTitle', { chord: searchChord() })
-        : t('search.openTitleNoSlash', { chord: searchChord() })}
+      title={`${current} · ${shortcutHint}`}
     >
       <span className="symsearch__icon" aria-hidden="true">
         ⌕
       </span>
-      <span className="symsearch__current">{current}</span>
+      <span className="symsearch__current">{displaySymbol}</span>
       <span className="symsearch__kbd" aria-hidden="true">
         {searchChord()}
       </span>

@@ -10,6 +10,10 @@ export interface DeskPreferences {
   domRatio: number;
   /** CVD pane height in px. */
   cvdHeight: number;
+  /** Collapsed state for the Watchlist section. */
+  watchlistCollapsed?: boolean;
+  /** Collapsed state for the OrderFlow section. */
+  flowCollapsed?: boolean;
 }
 
 /** localStorage key holding the desk arrangement as JSON. */
@@ -32,12 +36,15 @@ export function loadDeskPreferences(storage: Pick<Storage, 'getItem'> | null): D
     if (!parsed || typeof parsed !== 'object') return { ...DEFAULTS };
     const saved = parsed as Partial<Record<keyof DeskPreferences, unknown>>;
     const layout = LAYOUTS.find((candidate) => candidate === saved.layout);
-    return {
+    const out: DeskPreferences = {
       layout: layout ?? DEFAULTS.layout,
       railWidth: clamp(saved.railWidth, 280, 560, DEFAULTS.railWidth),
       domRatio: clamp(saved.domRatio, 0.25, 0.75, DEFAULTS.domRatio),
       cvdHeight: clamp(saved.cvdHeight, 60, 220, DEFAULTS.cvdHeight),
     };
+    if (typeof saved.watchlistCollapsed === 'boolean') out.watchlistCollapsed = saved.watchlistCollapsed;
+    if (typeof saved.flowCollapsed === 'boolean') out.flowCollapsed = saved.flowCollapsed;
+    return out;
   } catch {
     return { ...DEFAULTS };
   }

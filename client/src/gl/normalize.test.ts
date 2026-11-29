@@ -640,3 +640,71 @@ describe('worker merge timing on an injected clock', () => {
     expect(clock.pending()).toBe(0);
   });
 });
+
+describe('in-thread drag settle & partial-tile fast path', () => {
+  it('holds the in-thread norm during setInteracting(true) and merges after settle', () => {
+    const clock = createManualClock(2000);
+    const scale = { kind: 'linear' as const, rows: 16, p0: 100, step: 1 };
+    let ready = 0;
+    const n = new ViewportNormalizer({
+      colsPerTile: COLS_PER_TILE,
+      useWorker: true,
+      clock,
+      floor: 0,
+      emaAlpha: 1,
+      onAsyncReady: () => { ready++; },
+    });
+    for (let c = 0; c < 4; c++) {
+      const bid = new Float32Array(16);
+      bid[4] = c < 2 ? 10 : 500;
+      n.foldColumnFinal(c, bid, null, scale);
+    }
+    const row = { lo: 0, hi: 15, priceLo: 100, priceHi: 116 };
+    const initial = n.viewportPercentiles({ oldest: 0, newest: 1 }, row, 0);
+    expect(initial.white).toBeGreaterThan(8);
+    expect(initial.white).toBeLessThan(15);
+    const mergesBeforeDrag = n.mergeCount;
+
+    n.setInteracting(true);
+    const heldA = n.viewportPercentiles({ oldest: 1, newest: 2 }, row, 0);
+    const heldB = n.viewportPercentiles({ oldest: 2, newest: 3 }, row, 0);
+    expect(heldA).toEqual(initial);
+    expect(heldB).toEqual(initial);
+    expect(n.mergeCount).toBe(mergesBeforeDrag);
+
+    n.setInteracting(false);
+    expect(clock.pending()).toBe(1);
+    clock.advance(149);
+    expect(ready).toBe(0);
+    clock.advance(1);
+    expect(ready).toBe(1);
+
+    const settled = n.viewportPercentiles({ oldest: 2, newest: 3 }, row, 0);
+    expect(n.mergeCount).toBe(mergesBeforeDrag + 1);
+    expect(settled.white).toBeGreaterThan(400);
+    expect(settled.white).toBeLessThan(650);
+    n.dispose();
+  });
+
+  it('skips sourceColumn exact rescan when all admitted columns of a tile are visible', () => {
+    const scale = { kind: 'linear' as const, rows: 128, p0: 100, step: 1 };
+    let sourceReads = 0;
+    const col0 = new Float32Array(128);
+    col0[70] = 25;
+    const col1 = new Float32Array(128);
+    col1[70] = 50;
+    const n = new ViewportNormalizer({
+      colsPerTile: COLS_PER_TILE,
+      floor: 0,
+      sourceColumn: (c) => {
+        sourceReads++;
+        return c === 0 ? { bid: col0, ask: null, scale } : c === 1 ? { bid: col1, ask: null, scale } : null;
+      },
+    });
+    n.foldColumnFinal(0, col0, null, scale);
+    n.foldColumnFinal(1, col1, null, scale);
+    // Visible range covers [0, 1] inside inner band 1 (rows 64..127); partial tile 0 has all admitted cols visible.
+    n.viewportPercentiles({ oldest: 0, newest: 1 }, { lo: 64, hi: 127, priceLo: 163.5, priceHi: 227.5 }, 0);
+    expect(sourceReads).toBe(0);
+  });
+});

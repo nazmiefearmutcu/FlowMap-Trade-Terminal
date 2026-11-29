@@ -2460,4 +2460,37 @@ describe('Renderer (fake GL harness)', () => {
     r.dispose();
   });
 
+  it('frames initial live column at high col_seq even when followTime was set false before boot, and preserves subsequent manual view', () => {
+    const { r, store } = makeRenderer();
+    r.setFollowTime(false);
+    store.emit(makeCol(5000, true));
+    const view = r.viewSnapshot;
+    expect(view.colOffset + view.colScale).toBeCloseTo(5001, 4);
+    expect(r.following).toBe(false);
+    r.setViewForTest(4800, 50, 0, ROWS);
+    store.emit(makeCol(5001, true));
+    expect(r.viewSnapshot.colOffset).toBe(4800);
+    expect(r.viewSnapshot.colScale).toBe(50);
+    r.dispose();
+  });
+
+  it('fitLiveView clears timeWindowMs, re-arms time follow + price fit, and frames the live edge', () => {
+    const { r, store } = makeRenderer();
+    store.state.epochs = new Map([[0, { epoch: 0, dt_ns: DT_NS, tick: 0.5, tick_multiple: 1, p0: 100, rows: ROWS }]]);
+    store.emit(makeCol(0, true));
+    store.emit(makeCol(500, true));
+    r.setTimeWindowMs(null);
+    r.setFollowTime(false);
+    r.setPriceFollow('off');
+    expect(r.timeWindowMs).toBeNull();
+    r.fitLiveView();
+    expect(r.timeWindowMs).toBeUndefined();
+    expect(r.following).toBe(true);
+    expect(r.priceFollow).toBe('fit');
+    const view = r.viewSnapshot;
+    expect(view.colOffset + view.colScale).toBeCloseTo(501, 4);
+    expect(view.colOffset).toBeGreaterThan(0);
+    r.dispose();
+  });
+
 });

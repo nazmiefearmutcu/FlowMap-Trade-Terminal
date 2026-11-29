@@ -182,6 +182,68 @@ describe('CvdPane loop pacing', () => {
       delete document.documentElement.dataset.theme;
     }
   });
+
+  it('wakes immediately from idle backoff on renderer onViewChanged', () => {
+    const listeners = new Set<() => void>();
+    let startCol = 0;
+    const renderer = {
+      following: false,
+      timeline: () => ({ viewStartCol: startCol, viewEndCol: startCol + 10, newestSeq: 100, timeBase: null }),
+      cvdValueAt: () => 5,
+      cvdSeries: () => [{ col: 1, cvd: 2 }],
+      onViewChanged: (cb: () => void) => {
+        listeners.add(cb);
+        return () => listeners.delete(cb);
+      },
+    } as unknown as Renderer;
+    renderWith({ current: renderer });
+    vi.advanceTimersByTime(500);
+    expect(clearRect).toHaveBeenCalledTimes(1);
+
+    startCol = 25;
+    for (const cb of listeners) cb();
+    vi.advanceTimersByTime(16);
+    expect(clearRect).toHaveBeenCalledTimes(2);
+  });
+
+  it('caches getComputedStyle tokens per theme instead of reading styles every pan frame', () => {
+    const styleSpy = vi.spyOn(window, 'getComputedStyle');
+    const listeners = new Set<() => void>();
+    let startCol = 0;
+    const renderer = {
+      following: false,
+      timeline: () => ({ viewStartCol: startCol, viewEndCol: startCol + 10, newestSeq: 100, timeBase: null }),
+      cvdValueAt: () => 5,
+      cvdSeries: () => [{ col: 1, cvd: 2 }],
+      onViewChanged: (cb: () => void) => {
+        listeners.add(cb);
+        return () => listeners.delete(cb);
+      },
+    } as unknown as Renderer;
+    renderWith({ current: renderer });
+    vi.advanceTimersByTime(16);
+    expect(clearRect).toHaveBeenCalledTimes(1);
+    const initialStyleCalls = styleSpy.mock.calls.length;
+
+    for (let i = 1; i <= 5; i++) {
+      startCol = i;
+      for (const cb of listeners) cb();
+      vi.advanceTimersByTime(16);
+    }
+    expect(clearRect).toHaveBeenCalledTimes(6);
+    expect(styleSpy.mock.calls.length).toBe(initialStyleCalls);
+
+    document.documentElement.dataset.theme = 'paper';
+    try {
+      startCol = 99;
+      for (const cb of listeners) cb();
+      vi.advanceTimersByTime(16);
+      expect(clearRect).toHaveBeenCalledTimes(7);
+      expect(styleSpy.mock.calls.length).toBeGreaterThan(initialStyleCalls);
+    } finally {
+      delete document.documentElement.dataset.theme;
+    }
+  });
 });
 
 describe('CvdPane ink tokens', () => {
@@ -235,5 +297,26 @@ describe('CvdPane ink tokens', () => {
     expect(ink.lineCasing).toBe('rgba(9, 12, 16, 0.55)');
     expect(ink.pillText).toBe('rgba(9, 12, 16, 1)');
     expect(ink.tagPlate).toBe('rgba(9, 12, 16, 0.72)');
+  });
+
+  it('places the baseline 0 label clear of the CVD badge when all values are negative', () => {
+    const fillTextCalls: Array<[string, number, number]> = [];
+    const ctx = stubCtx();
+    ctx.fillText = ((txt: string, x: number, y: number) => {
+      fillTextCalls.push([txt, x, y]);
+    }) as CanvasRenderingContext2D['fillText'];
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(ctx);
+    const negRenderer = {
+      timeline: () => ({ viewStartCol: 0, viewEndCol: 10, newestSeq: 10, timeBase: null }),
+      cvdValueAt: () => -657,
+      cvdSeries: () => [{ col: 1, cvd: -400 }, { col: 10, cvd: -657 }],
+    } as unknown as Renderer;
+    renderWith({ current: negRenderer });
+    vi.advanceTimersByTime(100);
+    const cvdText = fillTextCalls.find((c) => c[0] === 'CVD');
+    const zeroText = fillTextCalls.find((c) => c[0] === '0');
+    expect(cvdText).toBeDefined();
+    expect(zeroText).toBeDefined();
+    expect(zeroText![1]).toBeGreaterThanOrEqual(36);
   });
 });

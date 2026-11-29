@@ -67,4 +67,28 @@ describe('BBO size badge', () => {
     const labels = drawWith({ source: 'l2', askSz: 8 });
     expect(labels.find((l) => l.startsWith('A '))).toBe('A 100.75 ×8.00 ·L2');
   });
+
+  it('draws subtle 1 px touch lines, right-edge anchors, and a spread corridor when bid < ask', () => {
+    const gm = new GridMap(VIEW, DIMS, TIME, { p0: 100, step: 0.25, tick: 0.25 });
+    const lines: Array<{ width: number; alpha: number }> = [];
+    const rects: number[][] = [];
+    const solid = {
+      begin: () => {},
+      flush: () => {},
+      addThickLine: (_x0: number, _y0: number, _x1: number, _y1: number, width: number, c: readonly number[]) => {
+        lines.push({ width, alpha: c[3] });
+      },
+      addRect: (xa: number, ya: number, xb: number, yb: number) => rects.push([xa, ya, xb, yb]),
+    };
+    const bbo = new Bbo();
+    bbo.set({ bidPx: 100.25, bidSz: 2, askPx: 100.75, askSz: 3, source: 'bbo' });
+    bbo.drawLines({ gm, solid } as unknown as OverlayFrame);
+    expect(lines).toHaveLength(2);
+    for (const ln of lines) {
+      expect(ln.width).toBe(1);
+      expect(ln.alpha).toBeLessThan(0.6);
+    }
+    // Spread band + ask edge anchor + bid edge anchor = 3 rects.
+    expect(rects).toHaveLength(3);
+  });
 });

@@ -89,6 +89,8 @@ export interface CameraController {
   setFollowTime(on: boolean): void;
   /** `R` / Go-Live — reset the view and re-enable both follows. */
   goLive(): void;
+  /** Optional drag/interaction hint so expensive viewport merges wait until idle. */
+  setInteracting?(active: boolean): void;
 }
 
 /** Keyboard zoom factors (in = shrink span, out = grow span), for time and price. */
@@ -139,6 +141,7 @@ export function attachGestures(canvas: HTMLCanvasElement, ctrl: CameraController
   const onPointerDown = (e: PointerEvent): void => {
     if (e.button !== 0) return; // primary button only
     dragging = true;
+    ctrl.setInteracting?.(true);
     pointerId = e.pointerId;
     lastX = originX = e.clientX;
     lastY = originY = e.clientY;
@@ -196,7 +199,9 @@ export function attachGestures(canvas: HTMLCanvasElement, ctrl: CameraController
 
   const endDrag = (e: PointerEvent): void => {
     if (e.pointerId !== pointerId) return;
+    const wasDragging = dragging;
     dragging = false;
+    if (wasDragging) ctrl.setInteracting?.(false);
     canvas.releasePointerCapture?.(pointerId);
     pointerId = -1;
   };
@@ -281,6 +286,10 @@ export function attachGestures(canvas: HTMLCanvasElement, ctrl: CameraController
   canvas.addEventListener('keydown', onKeyDown);
 
   return () => {
+    if (dragging) {
+      dragging = false;
+      ctrl.setInteracting?.(false);
+    }
     canvas.removeEventListener('wheel', onWheel);
     canvas.removeEventListener('pointerdown', onPointerDown);
     canvas.removeEventListener('pointermove', onPointerMove);

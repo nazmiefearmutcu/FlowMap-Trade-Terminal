@@ -229,8 +229,8 @@ export class Viewport {
   // --- gesture control (input/gestures → Camera) --------------------------------
 
   makeController(): CameraController {
-    const cssW = (): number => Math.max(1, this.canvas.clientWidth);
-    const cssH = (): number => Math.max(1, this.canvas.clientHeight);
+    const cssW = (): number => Math.max(1, this.lastResizeCssW > 0 ? this.lastResizeCssW : this.canvas.clientWidth);
+    const cssH = (): number => Math.max(1, this.lastResizeCssH > 0 ? this.lastResizeCssH : this.canvas.clientHeight);
     return {
       panByPixels: (dx, dy, drag) => {
         // Natural drag: content follows the cursor. Right → earlier columns
@@ -297,6 +297,9 @@ export class Viewport {
       },
       goLive: () => {
         this.follow.goLive();
+      },
+      setInteracting: (active) => {
+        this.shading.normalizer.setInteracting(active);
       },
     };
   }

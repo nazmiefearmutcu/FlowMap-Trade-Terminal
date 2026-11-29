@@ -42,7 +42,10 @@ from flowmap_server.data.universe import filter_directory
 from flowmap_server.data.venues import venue_catalog, venue_labels, venue_symbols
 from flowmap_server.feeds.asset_markets import AssetMarketFeed, is_asset_market
 from flowmap_server.feeds.crypto import CryptoFeed, is_crypto_market, split_market
+from flowmap_server.feeds.crypto_derivatives import CryptoDerivatives
 from flowmap_server.feeds.global_equity import GlobalEquityFeed, is_world_market, world_mic
+from flowmap_server.feeds.hyperliquid import HyperliquidFeed, is_hyperliquid_market
+from flowmap_server.feeds.multibook import MultiBookFeed, is_multibook_market
 from flowmap_server.feeds.option_chains import OptionChains
 from flowmap_server.feeds.eurex_official import MARKET as EUREX_MARKET, SYMBOLS, contract_for, capability as eurex_capability
 
@@ -94,7 +97,13 @@ def _is_listed_market(market: str) -> bool:
 
 
 def _check_quote_market(market: str) -> None:
-    if market in _QUOTE_SIMPLE_MARKETS or _is_listed_market(market) or is_crypto_market(market):
+    if (
+        market in _QUOTE_SIMPLE_MARKETS
+        or _is_listed_market(market)
+        or is_crypto_market(market)
+        or is_multibook_market(market)
+        or is_hyperliquid_market(market)
+    ):
         return
     raise _invalid(f"unknown market {market[:80]!r}", code="unknown_market")
 
@@ -133,7 +142,9 @@ async def universe(
         # One exchange of the world venue, or one asset market. An unreachable board is an
         # empty listing, never the bundled US shortlist under another market's name.
         return {"symbols": await _world_entries(market, q=q, limit=n, cfg=_app_config(request))}
-    if market not in ("", "all", "crypto", "equity", "sim") and is_crypto_market(market):
+    if market not in ("", "all", "crypto", "equity", "sim") and (
+        is_crypto_market(market) or is_multibook_market(market) or is_hyperliquid_market(market)
+    ):
         entries = await _venue_entries(market, q=q, limit=n, cfg=_app_config(request))
         if entries is not None:
             return {"symbols": entries}
@@ -190,10 +201,16 @@ async def _venue_entries(
     # exists to prevent. Same trick as rest._equity_capability. The feed gets the
     # app's OWN config: a default Config() ignored operator overrides (such as
     # FLOWMAP_BOOK_TOP_N), so the directory could not match the live subscribe.
-    exchange, segment = split_market(market)
-    capability = CryptoFeed(
-        exchange=exchange, symbol="", market=segment, cfg=cfg or Config()
-    ).capability
+    app_cfg = cfg or Config()
+    if is_multibook_market(market):
+        capability = MultiBookFeed("", app_cfg, market=market).capability
+    elif is_hyperliquid_market(market):
+        capability = HyperliquidFeed("", app_cfg, market=market).capability
+    else:
+        exchange, segment = split_market(market)
+        capability = CryptoFeed(
+            exchange=exchange, symbol="", market=segment, cfg=app_cfg
+        ).capability
     needle = q.lower()
     out: list[dict[str, object]] = []
     for s in symbols:
@@ -285,6 +302,20 @@ async def options(
         chains = OptionChains()
         request.app.state.option_chains = chains
     return await chains.view(market, symbol, expiry=day, root=family)
+
+
+@router.get("/crypto/derivatives")
+async def crypto_derivatives(
+    request: Request, market: str, symbol: str
+) -> dict[str, object]:
+    """Cross-exchange perpetual metrics: Funding Rate, Open Interest and Basis."""
+    _check_quote_market(market)
+    _check_symbol(symbol)
+    reader = getattr(request.app.state, "crypto_derivatives", None)
+    if not isinstance(reader, CryptoDerivatives):
+        reader = CryptoDerivatives()
+        request.app.state.crypto_derivatives = reader
+    return await reader.snapshot(market, symbol)
 
 
 @router.get("/previews")

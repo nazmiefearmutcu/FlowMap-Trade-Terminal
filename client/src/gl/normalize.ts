@@ -49,8 +49,9 @@
  */
 
 import { systemClock, type GlClock } from './clock';
-import { priceScaleKey, priceToRow, rowToPrice, type PriceScale } from './priceScale';
+import { priceToRow, type PriceScale } from './priceScale';
 import { ViewWorker } from './viewWorker';
+import { mergeExactTile, rowBounds, scaleKeyOf, type ColumnContributionLike, type SpatialHistogramLike } from './normalizeExact';
 
 const DEFAULT_BINS = 256;
 const ROW_BAND = 64;
@@ -94,14 +95,6 @@ const NORM_SETTLE_MS = 150;
 const NORM_MAX_RETRIES = 3;
 const NORM_RETRY_BASE_MS = 2000;
 const NORM_RETRY_MAX_MS = 30_000;
-
-/** Stable key of a native price scale, memoized per object (no JSON per column). */
-const scaleKeys = new WeakMap<PriceScale, string>();
-function scaleKeyOf(scale: PriceScale): string {
-  let key = scaleKeys.get(scale);
-  if (key === undefined) { key = priceScaleKey(scale); scaleKeys.set(scale, key); }
-  return key;
-}
 
 /** Keep the cut below the full-density endpoint when the distribution has ties. */
 export const TOLERANCE_MAX_NORMALIZED_FLOOR = 0.85;
@@ -265,6 +258,10 @@ export class ViewportNormalizer {
   private workerNotBefore = 0;
   private workerWakeAt = Infinity;
   private workerWakeTimer: unknown = null;
+  private interacting = false;
+  private syncViewKey = '';
+  private syncViewAt = 0;
+  private syncComputedView = '';
   calculationState: 'idle' | 'pending' | 'ready' | 'failed' = 'idle';
 
   constructor(cfg: NormalizeConfig = {}) {
@@ -567,7 +564,28 @@ export class ViewportNormalizer {
     ) {
       return { knee: this.memoRanks.knee, white: this.memoRanks.white };
     }
+    const viewKey = `${col.oldest}|${col.newest}|${row.lo}|${row.hi}|${row.priceLo ?? ''}|${row.priceHi ?? ''}|${row.referenceStep ?? ''}`;
+    if (this.useWorker && this.onAsyncReady !== undefined && m.version >= 0) {
+      const sameKnobs =
+        m.percentile === this.percentile &&
+        m.whitePercentile === this.whitePercentile &&
+        m.level === mipLevel &&
+        m.channel === this.channel;
+      if (viewKey !== this.syncViewKey) {
+        this.syncViewKey = viewKey;
+        this.syncViewAt = this.clock.now();
+      }
+      if (sameKnobs && (this.interacting || (m.version === this.versionN && viewKey !== this.syncComputedView))) {
+        const due = this.syncViewAt + NORM_SETTLE_MS;
+        if (this.interacting || this.clock.now() < due) {
+          if (!this.interacting) this.wakeWorkerLater(due);
+          return { knee: this.memoRanks.knee, white: this.memoRanks.white };
+        }
+      }
+    }
     const ranks = this.mergePercentiles(col, row, mipLevel);
+    this.syncViewKey = viewKey;
+    this.syncComputedView = viewKey;
     m.oldest = col.oldest;
     m.newest = col.newest;
     m.percentile = this.percentile;
@@ -686,7 +704,17 @@ export class ViewportNormalizer {
     for (let t = tLo; t <= tHi; t++) {
       const hist = this.tiles.get(t);
       if (hist === undefined) continue;
-      const partialTime = t * this.colsPerTile < col.oldest || (t + 1) * this.colsPerTile - 1 > col.newest;
+      let partialTime = t * this.colsPerTile < col.oldest || (t + 1) * this.colsPerTile - 1 > col.newest;
+      if (partialTime && (this.spatialTiles.has(t) || this.directTiles.has(t))) {
+        const admitted = this.admittedColumns.get(t);
+        if (admitted !== undefined && admitted.size > 0) {
+          let allVisible = true;
+          for (const c of admitted) {
+            if (c < col.oldest || c > col.newest) { allVisible = false; break; }
+          }
+          if (allVisible) partialTime = false;
+        }
+      }
       if (partialTime && (this.spatialTiles.has(t) || this.directTiles.has(t))) {
         total += this.mergeExact(t, row, merged, undefined, undefined, col);
         continue;
@@ -702,7 +730,7 @@ export class ViewportNormalizer {
           const shift = row.referenceStep && reference > 0 ? Math.log(row.referenceStep / reference) * this.binScale : 0;
           const lo = row.priceLo !== undefined ? priceToRow(part.scale, row.priceLo) : row.lo;
           const hi = row.priceHi !== undefined ? priceToRow(part.scale, row.priceHi) : row.hi;
-          const [first, last] = this.rowBounds(part.scale, row, lo, hi);
+          const [first, last] = rowBounds(part.scale, row, lo, hi);
           const bandLo = Math.floor(first / ROW_BAND), bandHi = Math.floor(last / ROW_BAND);
           for (const [band, channels] of part.bands) {
             if (band < bandLo || band > bandHi) continue;
@@ -739,57 +767,24 @@ export class ViewportNormalizer {
     };
   }
 
-  /** Only boundary bands (at most 128 native rows per map) read resident
-   * sources. Whole inner bands remain precomputed. A spatial-index budget
-   * fallback reads those same exact quantities, never discards history. */
   private mergeExact(tile: number, row: RowRange, merged: Int32Array, key?: string, band?: number, visibleCols?: ColRange): number {
-    let total = 0;
-    const columns = key ? this.spatialTiles.get(tile)?.get(key)?.columns : this.admittedColumns.get(tile);
-    for (const col of columns ?? []) {
-      if (visibleCols && (col < visibleCols.oldest || col > visibleCols.newest)) continue;
-      const source = this.sourceColumn?.(col) ?? null;
-      const contribution = source ? null : this.replaceableColumns.get(col);
-      const scale = source?.scale ?? contribution?.scale ?? null;
-      if (key && (scale ? scaleKeyOf(scale) : null) !== key) continue;
-      if (!source && !contribution) continue;
-      const lo = scale && row.priceLo !== undefined ? priceToRow(scale, row.priceLo) : row.lo;
-      const hi = scale && row.priceHi !== undefined ? priceToRow(scale, row.priceHi) : row.hi;
-      const bounds = this.rowBounds(scale, row, lo, hi);
-      const first = Math.max(bounds[0], band === undefined ? 0 : band * ROW_BAND);
-      const last = Math.min(bounds[1], band === undefined ? Infinity : (band + 1) * ROW_BAND - 1);
-      const reference = scale?.kind === 'hybrid' ? scale.coreStep : scale?.step ?? 1;
-      const shift = row.referenceStep && reference > 0 ? Math.log(row.referenceStep / reference) * this.binScale : 0;
-      const add = (bin: number) => { merged[Math.max(0, Math.min(this.bins - 1, Math.round(bin + shift)))]++; total++; };
-      if (source) {
-        for (let r = first; r <= Math.min(last, source.bid.length - 1); r++) {
-          let b = source.bid[r], a = source.ask?.[r] ?? 0;
-          if (!(b > 0 || a > 0)) continue;
-          if (scale) {
-            const width = scale.kind === 'linear' ? scale.step : r - .5 >= scale.dnRows && r + .5 <= scale.dnRows + scale.coreRows ? scale.coreStep
-              : rowToPrice(scale, r + .5) - rowToPrice(scale, r - .5);
-            b = Math.fround(b * reference / Math.max(width, Number.MIN_VALUE)); a = Math.fround(a * reference / Math.max(width, Number.MIN_VALUE));
-          }
-          const value = this.channel === 1 ? b : this.channel === 2 ? a : b + a;
-          if (value > 0) add(this.binOf(value));
-        }
-      } else if (contribution) {
-        for (let i = 0; i < contribution.rows.length; i += 4) {
-          const r = contribution.rows[i], bin = contribution.rows[i + 1 + Math.max(0, Math.min(2, this.channel))] - 1;
-          if (r >= first && r <= last && bin >= 0) add(bin);
-        }
-      }
-    }
-    return total;
+    return mergeExactTile({
+      bins: this.bins, binScale: this.binScale, channel: this.channel, rowBand: ROW_BAND,
+      binOf: (v) => this.binOf(v), sourceColumn: this.sourceColumn,
+      spatialTiles: this.spatialTiles as ReadonlyMap<number, ReadonlyMap<string, SpatialHistogramLike>>,
+      admittedColumns: this.admittedColumns,
+      replaceableColumns: this.replaceableColumns as ReadonlyMap<number, ColumnContributionLike>,
+    }, tile, row, merged, key, band, visibleCols);
   }
 
-  private rowBounds(scale: PriceScale | null, view: RowRange, lo: number, hi: number): [number, number] {
-    const physical = scale !== null && view.priceLo !== undefined && view.priceHi !== undefined && view.priceHi > view.priceLo;
-    const step = scale?.kind === 'hybrid' ? scale.coreStep : scale?.step ?? 1;
-    const epsilon = physical ? Math.max(1e-10, Number.EPSILON * Math.max(Math.abs(view.priceLo!), Math.abs(view.priceHi!), 1) / step * 4) : 0;
-    const sLo = Number.isFinite(lo) ? lo : 0;
-    const sHi = Number.isFinite(hi) ? hi : (scale?.rows ?? 0) - 1;
-    return [Math.max(0, physical ? Math.floor(sLo + .5 + epsilon) : Math.ceil(sLo - .5)),
-      Math.min((scale?.rows ?? Infinity) - 1, physical ? Math.ceil(sHi + .5 - epsilon) - 1 : Math.floor(sHi + .5))];
+  /** Hold raw histogram re-merges during an active pan/drag gesture, then settle. */
+  setInteracting(active: boolean): void {
+    if (this.interacting === active) return;
+    this.interacting = active;
+    if (!active && this.syncViewKey !== '' && this.syncViewKey !== this.syncComputedView) {
+      this.syncViewAt = this.clock.now();
+      this.wakeWorkerLater(this.syncViewAt + NORM_SETTLE_MS);
+    }
   }
 
   /** Motion preference (WCAG 2.3.3): `true` snaps the EMA to each raw value. */
@@ -853,6 +848,7 @@ export class ViewportNormalizer {
     this.workerWakeTimer = null; this.workerWakeAt = Infinity;
     this.workerKey = ''; this.workerFailures = 0; this.workerNotBefore = 0;
     this.workerView = ''; this.workerVersion = -1; this.calculationState = 'idle';
+    this.interacting = false; this.syncViewKey = ''; this.syncViewAt = 0; this.syncComputedView = '';
     this.tiles.clear();
     this.spatialTiles.clear();
     this.directTiles.clear(); this.spatialBytes = 0;

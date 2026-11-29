@@ -32,6 +32,7 @@
  */
 
 import type { OverlayFrame } from './frame';
+import { splitTimeGapRuns } from './gapRuns';
 import { OVERLAY, parseCssColor } from './palette';
 import type { BarColumn } from '../../proto/types';
 import { visibleColRange } from './coords';
@@ -198,55 +199,78 @@ export class PriceLine {
     // One vertex per visible column, in ascending column order. `+0.5` puts the
     // line on the uniform row's cell centre. Hybrid grids use the exact price
     // coordinate because half a log-wing row can be a large price difference.
-    const pts: Pt[] = [];
+    const pts: Array<{ col: number; x: number; y: number }> = [];
     for (let c = range.lo; c <= range.hi; c++) {
       const close = this.closes.get(c);
       if (close === undefined || !Number.isFinite(close)) continue;
-      pts.push({ x: gm.cssX(c + 0.5), y: gm.cssY(gm.priceEventToRow(close)) });
+      pts.push({ col: c, x: gm.cssX(c + 0.5), y: gm.cssY(gm.priceEventToRow(close)) });
     }
     if (pts.length === 0) return;
 
-    // No area wash: the old full-height `fillUnder` slab flooded the field and
-    // tiled into flat 1-px slabs over reconstructed history.
-    // The contrasting under-stroke + core carry the trace.
-
-    // Pixel chart style: the same closes as a staircase with square
-    // joins. Normal style keeps the smooth round-joined polyline unchanged.
     const pixel = frame.pixelStyle === true;
-    const path = pixel ? steppedPath(pts) : pts;
-    // Reuse the same points for the opaque under-stroke; no second history pass.
-    text.polyline(path, {
-      width: PRICE_GLOW_WIDTH,
-      color: OVERLAY.priceHalo.css,
-      alpha: PRICE_GLOW_ALPHA,
-      square: pixel,
-    });
-    // Right-edge solid stub: carries the trace the last few px into the gutter
-    // so the line reads where it meets the axis pill. Drawn BEFORE the core so
-    // the core owns the joint; clamped to the chart surface (the pill lives in
-    // the gutter canvas, so the two can never overlap).
-    const newest = pts[pts.length - 1];
+    const runs = splitTimeGapRuns(pts, gm);
+    const lastRun = runs[runs.length - 1];
+    const newest = lastRun[lastRun.length - 1];
     const stubEnd = Math.min(gm.dims.cssW, newest.x + PRICE_STUB_PX);
-    if (stubEnd - newest.x >= 1) {
-      text.polyline([newest, { x: stubEnd, y: newest.y }], { width: PRICE_GLOW_WIDTH, color: OVERLAY.priceHalo.css, square: pixel });
-      text.polyline([newest, { x: stubEnd, y: newest.y }], {
-        width: PRICE_LINE_WIDTH,
-        color: OVERLAY.price.css,
-        alpha: PRICE_STUB_ALPHA,
+
+    if (runs.length === 1) {
+      const path = pixel ? steppedPath(pts) : pts;
+      text.polyline(path, {
+        width: PRICE_GLOW_WIDTH,
+        color: OVERLAY.priceHalo.css,
+        alpha: PRICE_GLOW_ALPHA,
         square: pixel,
       });
-    }
-    // Bright core pass.
-    text.polyline(path, { width: PRICE_LINE_WIDTH, color: OVERLAY.price.css, square: pixel });
-    // A single visible vertex: draw a short dash so it's still visible.
-    if (pts.length === 1) {
-      text.dashedLine(pts[0].x - 4, pts[0].y, pts[0].x + 4, pts[0].y, OVERLAY.priceHalo.css, [99, 0], PRICE_GLOW_WIDTH);
-      text.dashedLine(pts[0].x - 4, pts[0].y, pts[0].x + 4, pts[0].y, OVERLAY.price.css, [99, 0], PRICE_LINE_WIDTH);
+      if (stubEnd - newest.x >= 1) {
+        text.polyline([newest, { x: stubEnd, y: newest.y }], { width: PRICE_GLOW_WIDTH, color: OVERLAY.priceHalo.css, square: pixel });
+        text.polyline([newest, { x: stubEnd, y: newest.y }], {
+          width: PRICE_LINE_WIDTH,
+          color: OVERLAY.price.css,
+          alpha: PRICE_STUB_ALPHA,
+          square: pixel,
+        });
+      }
+      text.polyline(path, { width: PRICE_LINE_WIDTH, color: OVERLAY.price.css, square: pixel });
+      if (pts.length === 1) {
+        text.dashedLine(pts[0].x - 4, pts[0].y, pts[0].x + 4, pts[0].y, OVERLAY.priceHalo.css, [99, 0], PRICE_GLOW_WIDTH);
+        text.dashedLine(pts[0].x - 4, pts[0].y, pts[0].x + 4, pts[0].y, OVERLAY.price.css, [99, 0], PRICE_LINE_WIDTH);
+      }
+    } else {
+      for (let i = 1; i < runs.length; i++) {
+        const prevEnd = runs[i - 1][runs[i - 1].length - 1];
+        const nextStart = runs[i][0];
+        const gx = (prevEnd.x + nextStart.x) * 0.5;
+        if (typeof text.dashedLine === 'function') {
+          text.dashedLine(gx, 0, gx, gm.dims.cssH, withAlpha(OVERLAY.gap.css, 0.25), [3, 5], 1);
+        }
+      }
+      if (stubEnd - newest.x >= 1) {
+        text.polyline([newest, { x: stubEnd, y: newest.y }], { width: PRICE_GLOW_WIDTH, color: OVERLAY.priceHalo.css, square: pixel });
+        text.polyline([newest, { x: stubEnd, y: newest.y }], {
+          width: PRICE_LINE_WIDTH,
+          color: OVERLAY.price.css,
+          alpha: PRICE_STUB_ALPHA,
+          square: pixel,
+        });
+      }
+      for (const run of runs) {
+        if (run.length === 1) {
+          text.dashedLine(run[0].x - 4, run[0].y, run[0].x + 4, run[0].y, OVERLAY.priceHalo.css, [99, 0], PRICE_GLOW_WIDTH);
+          text.dashedLine(run[0].x - 4, run[0].y, run[0].x + 4, run[0].y, OVERLAY.price.css, [99, 0], PRICE_LINE_WIDTH);
+          continue;
+        }
+        const path = pixel ? steppedPath(run) : run;
+        text.polyline(path, {
+          width: PRICE_GLOW_WIDTH,
+          color: OVERLAY.priceHalo.css,
+          alpha: PRICE_GLOW_ALPHA,
+          square: pixel,
+        });
+        text.polyline(path, { width: PRICE_LINE_WIDTH, color: OVERLAY.price.css, square: pixel });
+      }
     }
 
-    // Dashed last-price level marker across the chart, with a solid right-edge
-    // stub that meets the axis pill drawn by drawPriceAxis. Row-cell centre,
-    // matching the trace and the pill through the shared event-price map.
+    // Dashed last-price level marker across the chart.
     const last = this.lastClose;
     if (last !== null && gm.price !== null) {
       const y = gm.cssY(gm.priceEventToRow(last.price));
@@ -261,6 +285,10 @@ export class PriceLine {
           1,
         );
       }
+    }
+    if (last !== null && newest.col === last.col && newest.x >= -4 && newest.x <= gm.dims.cssW + 4
+      && newest.y >= -4 && newest.y <= gm.dims.cssH + 4 && typeof text.dot === 'function') {
+      text.dot(newest.x, newest.y, 2.75, OVERLAY.price.css, OVERLAY.priceHalo.css, 1.5);
     }
   }
 }

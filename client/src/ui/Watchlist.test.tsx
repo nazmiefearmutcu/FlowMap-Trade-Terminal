@@ -433,4 +433,18 @@ describe('Watchlist panel', () => {
     expect(jetChip).not.toBeNull();
     expect(jetChip!.textContent).toContain('✈️');
   });
+
+  it('toggles collapse state and hides body while keeping heading semantics', () => {
+    addToWatchlist('sim:A');
+    const { container } = render(<Watchlist activeKey="sim:A" onSelect={vi.fn()} />);
+    const btn = container.querySelector('[data-testid="watchlist-collapse"]') as HTMLButtonElement;
+    expect(btn.getAttribute('aria-expanded')).toBe('true');
+    expect(container.querySelector('h2.panel__heading .panel__title')).not.toBeNull();
+    expect(container.querySelector('.watchlist__body')).not.toBeNull();
+
+    act(() => btn.click());
+    expect(btn.getAttribute('aria-expanded')).toBe('false');
+    expect(container.querySelector('.watchlist__body')).toBeNull();
+    expect(container.querySelector('[data-testid="watchlist"]')?.classList.contains('is-collapsed')).toBe(true);
+  });
 });

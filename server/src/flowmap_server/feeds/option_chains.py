@@ -198,7 +198,10 @@ def option_sources(market: str, symbol: str) -> tuple[tuple[str, tuple[str, ...]
     plan: list[tuple[str, tuple[str, ...]]] = []
     if not spelled or market == "sim":
         return ()
-    if is_crypto_market(market):
+    from flowmap_server.feeds.hyperliquid import is_hyperliquid_market
+    from flowmap_server.feeds.multibook import is_multibook_market
+
+    if is_crypto_market(market) or is_multibook_market(market) or is_hyperliquid_market(market):
         base = crypto_base(spelled)
         if base is None:
             return ()

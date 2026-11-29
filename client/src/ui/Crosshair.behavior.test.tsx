@@ -186,3 +186,42 @@ it('records the probe under the market and symbol it was read on', () => {
     useFlowMapStore.setState({ subscription: null });
   }
 });
+
+it('suppresses probing and hides crosshair while primary-dragging, then resumes after pointerup', () => {
+  vi.useFakeTimers();
+  const callbacks = new Map<number, FrameRequestCallback>(); let seq = 0;
+  vi.spyOn(window, 'requestAnimationFrame').mockImplementation(cb => { callbacks.set(++seq, cb); return seq; });
+  vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(id => { callbacks.delete(id); });
+  const canvas = document.createElement('canvas');
+  const canvasRef = createRef<HTMLCanvasElement>(); Object.assign(canvasRef, { current: canvas });
+  const container = document.createElement('div'); const root = createRoot(container);
+  const probeAt = vi.fn((x: number) => ({ colSeq: x, row: 1, group: 1, price: 100, priceLo: 100, priceHi: 100, priceDecimals: 2, bid: 1, ask: 2, timeNs: 0n, inRange: true } satisfies CrosshairReadout));
+  const rendererRef = { current: { probeAt } as unknown as Renderer };
+  const pump = (): void => { const pending = [...callbacks.values()]; callbacks.clear(); act(() => pending.forEach(cb => cb(0))); };
+  const move = (x: number, buttons = 0): void => {
+    const event = new Event('pointermove');
+    Object.assign(event, { clientX: x, clientY: 20, buttons });
+    canvas.dispatchEvent(event);
+  };
+  act(() => root.render(<Crosshair canvasRef={canvasRef} rendererRef={rendererRef} />));
+  move(20, 0); pump();
+  expect(probeAt).toHaveBeenCalledTimes(1);
+  expect(container.querySelector('[data-testid="crosshair-readout"]')).not.toBeNull();
+
+  const down = new Event('pointerdown');
+  Object.assign(down, { button: 0, clientX: 20, clientY: 20 });
+  act(() => canvas.dispatchEvent(down));
+  expect(container.querySelector('[data-testid="crosshair-readout"]')).toBeNull();
+
+  move(50, 1); move(80, 1);
+  expect(callbacks.size).toBe(0);
+  expect(probeAt).toHaveBeenCalledTimes(1);
+
+  act(() => window.dispatchEvent(new Event('pointerup')));
+  move(90, 0); pump();
+  expect(probeAt).toHaveBeenCalledTimes(2);
+  expect(container.querySelector('[data-testid="crosshair-readout"]')).not.toBeNull();
+
+  act(() => root.unmount());
+  vi.useRealTimers();
+});

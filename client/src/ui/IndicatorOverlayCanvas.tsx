@@ -137,6 +137,17 @@ export function IndicatorOverlayCanvas({
     // indicator draws nothing (the wiring gap this subscription closes).
     const unsubCandles = subscribe(() => {});
 
+    let paneWidth = canvas.clientWidth;
+    let paneHeight = canvas.clientHeight;
+    const sizeObserver = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        if (entry.target !== canvas) continue;
+        paneWidth = Math.round(entry.contentRect.width);
+        paneHeight = Math.round(entry.contentRect.height);
+      }
+    });
+    sizeObserver?.observe(canvas);
+
     const instances = new Map<string, InstanceState>();
     let lastSig = '';
     let emptyCleared = false;
@@ -220,18 +231,49 @@ export function IndicatorOverlayCanvas({
     // --- drawing ----------------------------------------------------------------
 
     let styleEl: CSSStyleDeclaration | null = null;
+    let cachedThemeTag: string | null = null;
+    let cachedChrome: PaintFrame['chrome'] | null = null;
+    let cachedColorVars = new Map<string, string>();
+    const syncThemeCache = (): void => {
+      const themeTag = document.documentElement.dataset.theme ?? '';
+      if (cachedChrome !== null && cachedThemeTag === themeTag) return;
+      cachedThemeTag = themeTag;
+      styleEl = getComputedStyle(document.documentElement);
+      cachedColorVars = new Map<string, string>();
+      const read = (name: string, fallback: string): string => {
+        const raw = styleEl!.getPropertyValue(name).trim();
+        return raw.length > 0 ? raw : fallback;
+      };
+      cachedChrome = {
+        chipBg: read('--chart-chip-bg', 'rgba(8, 11, 17, 0.82)'),
+        chipBorder: read('--chart-chip-border', '#1a2030'),
+        gridInk: read('--chart-grid', 'rgba(26, 32, 48, 0.55)'),
+        inkDim: read('--chart-ink-dim', 'rgba(111, 123, 140, 0.9)'),
+        zeroInk: read('--chart-axis', 'rgba(111, 123, 140, 0.35)'),
+        titleInk: read('--chart-ink-dim', 'rgba(230, 237, 243, 0.95)'),
+      };
+    };
     const resolveColor = (out: OutputSpec, override: string | null | undefined): string => {
       if (override !== null && override !== undefined && override.length > 0) return override;
-      if (styleEl === null) styleEl = getComputedStyle(document.documentElement);
-      const raw = styleEl.getPropertyValue(out.colorVar).trim();
-      if (raw.length > 0) return raw;
-      return fallbackSeriesColor(out.colorVar);
+      syncThemeCache();
+      let cached = cachedColorVars.get(out.colorVar);
+      if (cached === undefined) {
+        const raw = styleEl!.getPropertyValue(out.colorVar).trim();
+        cached = raw.length > 0 ? raw : fallbackSeriesColor(out.colorVar);
+        cachedColorVars.set(out.colorVar, cached);
+      }
+      return cached;
     };
     /** Resolve a chart token off <html>; the fallback literal when unavailable. */
     const themedVar = (name: string, fallback: string): string => {
-      if (styleEl === null) styleEl = getComputedStyle(document.documentElement);
-      const raw = styleEl.getPropertyValue(name).trim();
-      return raw.length > 0 ? raw : fallback;
+      syncThemeCache();
+      let cached = cachedColorVars.get(name);
+      if (cached === undefined) {
+        const raw = styleEl!.getPropertyValue(name).trim();
+        cached = raw.length > 0 ? raw : fallback;
+        cachedColorVars.set(name, cached);
+      }
+      return cached;
     };
 
     /**
@@ -251,8 +293,8 @@ export function IndicatorOverlayCanvas({
 
     const paint = (): void => {
       const dpr = Math.max(1, Math.min(3, window.devicePixelRatio || 1));
-      const cssW = canvas.clientWidth;
-      const cssH = canvas.clientHeight;
+      const cssW = sizeObserver ? paneWidth : canvas.clientWidth;
+      const cssH = sizeObserver ? paneHeight : canvas.clientHeight;
       if (cssW === 0 || cssH === 0) return;
       const wantW = Math.round(cssW * dpr);
       const wantH = Math.round(cssH * dpr);
@@ -277,15 +319,8 @@ export function IndicatorOverlayCanvas({
       const ep = fm.gridEpoch === null ? undefined : fm.epochs.get(fm.gridEpoch);
       const scale = ep === undefined ? null : scaleFromEpoch(ep);
 
-      styleEl = null; // re-resolve theme colors each paint
-      // The sub-pane chrome follows the active chart tokens (fallback: the
-      // midnight literals) so a light chart is not overlapped by a dark plate.
-      const chipBg = themedVar('--chart-chip-bg', 'rgba(8, 11, 17, 0.82)');
-      const chipBorder = themedVar('--chart-chip-border', '#1a2030');
-      const gridInk = themedVar('--chart-grid', 'rgba(26, 32, 48, 0.55)');
-      const inkDim = themedVar('--chart-ink-dim', 'rgba(111, 123, 140, 0.9)');
-      const zeroInk = themedVar('--chart-axis', 'rgba(111, 123, 140, 0.35)');
-      const titleInk = themedVar('--chart-ink-dim', 'rgba(230, 237, 243, 0.95)');
+      syncThemeCache();
+      const { chipBg, chipBorder, gridInk, inkDim, zeroInk, titleInk } = cachedChrome!;
 
       const stripH = stripRef.current;
       const subActive = active.filter((a) => instances.get(a.uid)?.def.pane === 'sub');
@@ -345,8 +380,8 @@ export function IndicatorOverlayCanvas({
       }
       emptyCleared = false;
       const dpr = Math.max(1, Math.min(3, window.devicePixelRatio || 1));
-      const cssW = canvas.clientWidth;
-      const cssH = canvas.clientHeight;
+      const cssW = sizeObserver ? paneWidth : canvas.clientWidth;
+      const cssH = sizeObserver ? paneHeight : canvas.clientHeight;
       const activeSig = store.active
         .map((a) => `${a.uid}:${a.defId}:${JSON.stringify(a.params)}:${JSON.stringify(a.colors)}`)
         .join(',');
@@ -390,6 +425,7 @@ export function IndicatorOverlayCanvas({
     return () => {
       cancelAnimationFrame(raf);
       window.clearTimeout(pollTimer);
+      sizeObserver?.disconnect();
       instances.clear();
       unsubIndicators();
       unsubCandles();

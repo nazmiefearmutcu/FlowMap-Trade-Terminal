@@ -20,7 +20,7 @@
  * and one row in WatchlistRow.tsx.
  */
 
-import { useCallback, useMemo } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 
 import { formatNumber } from '../i18n/format';
 import { useT } from '../i18n/useT';
@@ -57,10 +57,16 @@ export interface WatchlistProps {
   activeKey: string;
   /** Switch the chart to `key` — the panel never switches symbols itself. */
   onSelect: (key: string) => void;
+  /** Optional controlled collapse state (persisted via DeskPreferences). */
+  collapsed?: boolean;
+  onToggleCollapsed?: () => void;
 }
 
-export function Watchlist({ activeKey, onSelect }: WatchlistProps): JSX.Element {
+export function Watchlist({ activeKey, onSelect, collapsed, onToggleCollapsed }: WatchlistProps): JSX.Element {
   const t = useT();
+  const [localCollapsed, setLocalCollapsed] = useState(false);
+  const isCollapsed = collapsed ?? localCollapsed;
+  const toggleCollapsed = onToggleCollapsed ?? (() => setLocalCollapsed((v) => !v));
   const watchKeys = useWatchlist();
   const subscription = useFlowMapStore((s) => s.subscription);
   const sessionKey = useFlowMapStore(bookSessionKey);
@@ -89,9 +95,25 @@ export function Watchlist({ activeKey, onSelect }: WatchlistProps): JSX.Element 
   }, [activeKey]);
 
   return (
-    <section className="panel watchlist" data-testid="watchlist" aria-label={t('watchlist.title')}>
+    <section
+      className={`panel watchlist${isCollapsed ? ' is-collapsed' : ''}`}
+      data-testid="watchlist"
+      aria-label={t('watchlist.title')}
+    >
       <header className="panel__header watchlist__header">
-        <h2 className="panel__heading"><span className="panel__title">{t('watchlist.title')}</span></h2>
+        <h2 className="panel__heading">
+          <button
+            type="button"
+            className="panel__collapse"
+            aria-expanded={!isCollapsed}
+            aria-label={t('watchlist.collapseAria')}
+            onClick={toggleCollapsed}
+            data-testid="watchlist-collapse"
+          >
+            <span className="panel__chevron" aria-hidden="true">{isCollapsed ? '▸' : '▾'}</span>
+            <span className="panel__title">{t('watchlist.title')}</span>
+          </button>
+        </h2>
         <span className="panel__badge watchlist__count" data-testid="watchlist-count">
           {formatNumber(watchKeys.length)}
         </span>
@@ -115,7 +137,7 @@ export function Watchlist({ activeKey, onSelect }: WatchlistProps): JSX.Element 
         </button>
       </header>
 
-      {empty ? (
+      {!isCollapsed && (empty ? (
         <WatchlistEmpty recents={recents} onSelect={onSelect} />
       ) : (
         <ul className="watchlist__body">
@@ -132,7 +154,7 @@ export function Watchlist({ activeKey, onSelect }: WatchlistProps): JSX.Element 
             />
           ))}
         </ul>
-      )}
+      ))}
     </section>
   );
 }

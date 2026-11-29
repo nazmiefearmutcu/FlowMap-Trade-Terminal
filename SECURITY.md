@@ -167,7 +167,8 @@ and the launch warm-up decide which hosts are contacted.
 
 | Feed | Host(s) | Notes |
 |---|---|---|
-| Crypto venues (subscribed feed) | the public REST/WebSocket endpoints of the venue the session subscribes to, reached through the bundled Crocodile engine (native connectors for binance, bybit, coinbase, deribit, okx; other venues through `ccxt`) | Public endpoints: no key, no account |
+| Crypto venues (subscribed feed) | the public REST/WebSocket endpoints of the venue the session subscribes to, reached through the bundled Crocodile engine (native connectors for binance, bybit, coinbase, deribit, okx; other venues through `ccxt`), plus FlowMap's native keyless WebSocket readers for Hyperliquid (`api.hyperliquid.xyz`), Bybit V5 liquidations (`stream.bybit.com`), OKX V5 liquidations (`ws.okx.com`) and consolidated Multibook sessions | Public endpoints: no key, no account |
+| Crypto perpetual derivatives (`/api/crypto/derivatives`) | `fapi.binance.com`, `api.bybit.com`, `www.okx.com`, `api.hyperliquid.xyz` ([`feeds/crypto_derivatives.py`](server/src/flowmap_server/feeds/crypto_derivatives.py)) | Public keyless funding rate, open interest, mark and index reads; polled every 15 seconds only while a live crypto chart is open |
 | Crypto display quotes, movers and warm-up | `api.binance.com`, `fapi.binance.com`, `dapi.binance.com` for Binance symbols (the same klines as the backfill row); other venues' public OHLCV through `ccxt`. Movers always read Binance spot, from a fixed shortlist | Display only, no subscription. A quote uses the venue of its watchlist or alert row |
 | Crypto history backfill | `api.binance.com`, `fapi.binance.com`, `dapi.binance.com` ([`core/backfill.py`](server/src/flowmap_server/core/backfill.py)) | On by default for the first subscribe; `FLOWMAP_BACKFILL_ENABLED=0` turns it off |
 | US equities, keyless last price | `www.google.com/finance` page scrape (default when no keyed source is configured) | Unofficial page scrape, used only by a subscribed keyless equity feed; display quotes use Yahoo. Its terms of use may not permit this use, and the maintainer has not confirmed them. Treat the price as informational |
@@ -218,7 +219,7 @@ Where FlowMap writes depends on how you run it.
 - `<data>/flowmap.lock`, `<data>/native-info.json` and `<data>/webview-cache/` — the single-instance
   lock, the native shell's diagnostics, and the WebView's own cache.
 
-**Browser preferences.** The window keeps its own preferences in `localStorage`: the language (`flowmap.locale`), the clock time zone (`flowmap.timeZone`) and the single-key shortcut switch (`flowmap.singleKeyShortcuts`, set under Settings > Keyboard > *Single-key shortcuts*).
+**Browser preferences.** The window keeps its own preferences in `localStorage`: the language (`flowmap.locale`), the clock time zone (`flowmap.timeZone`), the single-key shortcut switch (`flowmap.singleKeyShortcuts`, set under Settings > Keyboard > *Single-key shortcuts*), and optional local paper-trading simulation state (`flowmap.paper.v1`, purely local mock orders and P&L with zero network transmission).
 
 **Run from source:** the server's own default is to record into `~/.flowmap/recordings/`
 (`FLOWMAP_RECORDING_ENABLED` defaults to `1`). The dev launchers `scripts/dev.sh` and

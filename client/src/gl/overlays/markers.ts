@@ -59,6 +59,7 @@ const KIND_CODE: Record<MarkerKind, number> = {
   capitol: 8,
   defense_contract: 9,
   clinical: 10,
+  absorption: 11,
   history_metadata_page: 7,
 };
 // Chip text that stays an acronym in every locale (regulatory and market codes).
@@ -151,6 +152,8 @@ export class Markers {
   private readonly kind: Uint8Array;
   /** 1 when the marker text identifies a transport history seam. */
   private readonly seam: Uint8Array;
+  /** 0 neutral, 1 buy/bid, 2 sell/ask — parsed from canonical server text. */
+  private readonly side: Uint8Array;
   private head = 0;
   private count = 0;
 
@@ -165,6 +168,7 @@ export class Markers {
     this.price = new Float64Array(n);
     this.kind = new Uint8Array(n);
     this.seam = new Uint8Array(n);
+    this.side = new Uint8Array(n);
   }
 
   get length(): number {
@@ -177,6 +181,9 @@ export class Markers {
     this.price[this.head] = m.price === null ? Number.NaN : m.price;
     this.kind[this.head] = KIND_CODE[m.kind] ?? KIND_CODE.info;
     this.seam[this.head] = m.text ? (/seam/i.test(m.text) ? 1 : 0) : 0;
+    this.side[this.head] = m.text
+      ? (/\b(buy|bid)\b/i.test(m.text) ? 1 : (/\b(sell|ask)\b/i.test(m.text) ? 2 : 0))
+      : 0;
     this.head = (this.head + 1) % n;
     if (this.count < n) this.count += 1;
   }
@@ -208,6 +215,10 @@ export class Markers {
         return t('gl.markerHalt');
       case KIND_CODE.iceberg:
         return t('gl.markerIce');
+      case KIND_CODE.absorption:
+        return t('gl.markerAbs');
+      case KIND_CODE.large_lot:
+        return t('gl.markerLot');
       case KIND_CODE.info:
         return t('gl.markerInfo');
       default:
@@ -266,6 +277,26 @@ export class Markers {
       if (code === KIND_CODE.liquidation) {
         // Upward triangle centered on the price.
         solid.addTri(cx, cy + gy, cx - gx, cy - gy, cx + gx, cy - gy, OVERLAY.liquidation.gl);
+      } else if (code === KIND_CODE.iceberg) {
+        // Nested cyan diamond: outer tip + crisp inner core.
+        const ogx = gx * 1.15;
+        const ogy = gy * 1.15;
+        solid.addQuad(cx, cy + ogy, cx + ogx, cy, cx, cy - ogy, cx - ogx, cy, OVERLAY.iceberg.gl);
+        solid.addQuad(
+          cx, cy + gy * 0.45, cx + gx * 0.45, cy, cx, cy - gy * 0.45, cx - gx * 0.45, cy,
+          OVERLAY.priceHalo.gl,
+        );
+      } else if (code === KIND_CODE.absorption) {
+        // Horizontal defending shield bar tinted by passive side (bid green / ask red).
+        const col = this.side[idx] === 2 ? OVERLAY.absorptionAsk.gl : OVERLAY.absorptionBid.gl;
+        const barW = gx * 1.6;
+        const barH = gy * 0.52;
+        solid.addQuad(cx - barW, cy - barH, cx + barW, cy - barH, cx + barW, cy + barH, cx - barW, cy + barH, col);
+      } else if (code === KIND_CODE.large_lot) {
+        // Bold gold diamond for outlier aggressive prints.
+        const lgx = gx * 1.2;
+        const lgy = gy * 1.2;
+        solid.addQuad(cx, cy + lgy, cx + lgx, cy, cx, cy - lgy, cx - lgx, cy, OVERLAY.largeLot.gl);
       } else if (code === KIND_CODE.capitol) {
         solid.addQuad(cx, cy + gy, cx + gx, cy, cx, cy - gy, cx - gx, cy, OVERLAY.capitol.gl);
       } else if (code === KIND_CODE.defense_contract) {

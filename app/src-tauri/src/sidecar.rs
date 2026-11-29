@@ -286,7 +286,7 @@ pub(crate) fn kill_sidecar(state: &SidecarState, grace: Duration) {
 /// PYTHON* variables, so the bundle's own dependency set is what runs. Because
 /// `-I` also ignores PYTHONUTF8, UTF-8 stdio is requested with `-X utf8`.
 fn sidecar_args(benchmark: bool) -> Vec<&'static str> {
-    let mut args = vec!["-I", "-X", "utf8"];
+    let mut args = vec!["-I", "-u", "-X", "utf8"];
     if benchmark {
         args.push("-B");
     }
@@ -530,6 +530,10 @@ mod tests {
     fn sidecar_args_isolate_the_interpreter_and_force_utf8() {
         let normal = sidecar_args(false);
         assert!(normal.contains(&"-I"), "user site-packages must be ignored");
+        assert!(
+            normal.contains(&"-u"),
+            "stdio must be unbuffered for server logs"
+        );
         assert!(normal.windows(2).any(|pair| pair == ["-X", "utf8"]));
         assert!(!normal.contains(&"-B"));
         assert_eq!(normal.last(), Some(&"flowmap_server"));

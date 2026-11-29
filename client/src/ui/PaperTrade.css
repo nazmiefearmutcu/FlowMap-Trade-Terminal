@@ -1,0 +1,267 @@
+.paper-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg-inset);
+  font-family: var(--font-ui);
+  font-size: var(--fs-2xs);
+}
+
+.paper-bar__top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.paper-bar__badge {
+  padding: 1px 5px;
+  border: 1px solid var(--warn-line);
+  border-radius: var(--r-1);
+  background: var(--warn-dim);
+  color: var(--warn);
+  font-family: var(--font-mono);
+  font-size: var(--fs-2xs);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+.paper-bar__qty {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  color: var(--text-2);
+}
+
+.paper-bar__qty input {
+  width: 64px;
+  padding: 2px 5px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-1);
+  background: var(--bg-1);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.paper-bar__actions {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.paper-bar__btn {
+  padding: 3px 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-1);
+  background: var(--bg-1);
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: var(--fs-2xs);
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.paper-bar__btn:hover:not(:disabled) {
+  background: var(--bg-2);
+}
+
+.paper-bar__btn:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+.paper-bar__btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.paper-bar__btn--buy {
+  border-color: var(--accent-line);
+  background: var(--accent-dim);
+  color: var(--accent-bright);
+}
+
+.paper-bar__btn--sell {
+  border-color: var(--sell-line);
+  background: var(--sell-dim);
+  color: var(--sell-bright, var(--sell));
+}
+
+.paper-bar__btn--ghost {
+  color: var(--text-2);
+}
+
+.paper-bar__stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+  margin: 0;
+  padding-top: 4px;
+  border-top: 1px solid var(--line-soft);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.paper-bar__stats dt {
+  color: var(--text-3);
+  font-family: var(--font-ui);
+  font-size: var(--fs-2xs);
+  text-transform: uppercase;
+}
+
+.paper-bar__stats dd {
+  margin: 0;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--text);
+}
+
+.paper-bar__stats dd[data-side='buy'],
+.paper-bar__stats dd[data-sign='pos'] {
+  color: var(--accent-bright);
+}
+
+.paper-bar__stats dd[data-side='sell'],
+.paper-bar__stats dd[data-sign='neg'] {
+  color: var(--sell-bright, var(--sell));
+}
+
+/* DOM rung paper affordances */
+.ladder__cell--paper {
+  cursor: pointer;
+}
+
+.ladder__cell--paper:hover {
+  outline: 1px solid var(--accent-line);
+  outline-offset: -1px;
+}
+
+.ladder__row.is-paper-entry .ladder__px {
+  box-shadow: inset 2px 0 0 var(--accent), inset -2px 0 0 var(--accent);
+  color: var(--accent-bright);
+  font-weight: 700;
+}
+
+.ladder__paper-pill {
+  position: relative;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0 4px;
+  border-radius: var(--r-1);
+  border: 1px solid var(--accent-line);
+  background: var(--bg-1);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--fs-2xs);
+  line-height: 1.25;
+  cursor: pointer;
+}
+
+.ladder__paper-pill[data-side='buy'] {
+  border-color: var(--accent-line);
+  color: var(--accent-bright);
+}
+
+.ladder__paper-pill[data-side='sell'] {
+  border-color: var(--sell-line);
+  color: var(--sell-bright, var(--sell));
+}
+
+/* Chart horizontal lines */
+.paper-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 12;
+}
+
+.paper-line {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 0;
+  border-top: 1px dashed var(--accent);
+}
+
+.paper-line--entry {
+  border-top-style: solid;
+  border-top-width: 1.5px;
+}
+
+.paper-line[data-side='buy'] {
+  border-top-color: var(--accent-bright);
+}
+
+.paper-line[data-side='sell'] {
+  border-top-color: var(--sell-bright, var(--sell));
+}
+
+.paper-line__tag {
+  position: absolute;
+  right: 8px;
+  top: -11px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 1px 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-1);
+  background: var(--bg-1);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--fs-2xs);
+  font-variant-numeric: tabular-nums;
+  pointer-events: auto;
+  white-space: nowrap;
+}
+
+.paper-line[data-side='buy'] .paper-line__tag {
+  border-color: var(--accent-line);
+}
+
+.paper-line[data-side='sell'] .paper-line__tag {
+  border-color: var(--sell-line);
+}
+
+.paper-line__tag strong {
+  font-family: var(--font-ui);
+  letter-spacing: 0.03em;
+}
+
+.paper-line__tag em {
+  font-style: normal;
+  font-weight: 700;
+}
+
+.paper-line__tag em[data-sign='pos'] {
+  color: var(--accent-bright);
+}
+
+.paper-line__tag em[data-sign='neg'] {
+  color: var(--sell-bright, var(--sell));
+}
+
+.paper-line__act {
+  border: none;
+  background: transparent;
+  color: var(--text-3);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  line-height: 1;
+  padding: 0 2px;
+  cursor: pointer;
+}
+
+.paper-line__act:hover {
+  color: var(--text);
+}

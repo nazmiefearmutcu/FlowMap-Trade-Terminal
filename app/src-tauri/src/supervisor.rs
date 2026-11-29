@@ -23,6 +23,9 @@ const MONITOR_INTERVAL: Duration = Duration::from_secs(10);
 const STARTING_POLL: Duration = Duration::from_secs(1);
 /// A freshly started sidecar gets this long to answer /api/health.
 pub(crate) const STARTUP_HEALTH_TIMEOUT: Duration = Duration::from_secs(30);
+/// Cold/loaded Windows Python imports (numpy/pandas/ccxt/polars) can take >30 s
+/// before uvicorn binds its socket. Real crashes still fail fast via `try_wait`.
+pub(crate) const STARTUP_PORT_TIMEOUT: Duration = Duration::from_secs(90);
 /// Consecutive failed probes after the sidecar was live before it is restarted.
 const HEALTH_FAILURES_BEFORE_RESTART: u32 = 3;
 /// A sidecar healthy for this long refunds the restart budget.
@@ -407,7 +410,7 @@ pub(crate) fn spawn_supervisor(
                         shell_log(&format!("sidecar respawn failed: {err}"));
                         err.to_string()
                     })?;
-                    confirm_port_owner(child, launch.port, STARTUP_HEALTH_TIMEOUT).map_err(|err| {
+                    confirm_port_owner(child, launch.port, STARTUP_PORT_TIMEOUT).map_err(|err| {
                         shell_log(&format!("sidecar respawn did not take its port: {err}"));
                         err
                     })
@@ -514,6 +517,12 @@ mod tests {
             .collect();
         assert_eq!(delays, [1, 2, 4, 8, 16]);
         assert!(policy.next_backoff().is_none(), "budget must be spent");
+    }
+
+    #[test]
+    fn port_startup_budget_covers_slow_cold_python_imports() {
+        assert!(STARTUP_PORT_TIMEOUT >= Duration::from_secs(60));
+        assert!(STARTUP_PORT_TIMEOUT > STARTUP_HEALTH_TIMEOUT);
     }
 
     #[test]

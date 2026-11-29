@@ -305,6 +305,22 @@ export class TextLayer {
     ctx.restore();
   }
 
+  /** Crisp anti-aliased dot (e.g. live price-line tip marker). */
+  dot(x: number, y: number, radius: number, fill: string, stroke?: string, strokeWidth = 1.5): void {
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(x, y, radius, 0, Math.PI * 2);
+    if (stroke) {
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = strokeWidth * 2;
+      ctx.stroke();
+    }
+    ctx.fillStyle = fill;
+    ctx.fill();
+    ctx.restore();
+  }
+
   /** Filled data geometry keeps fractional positions during camera motion. */
   rect(x: number, y: number, width: number, height: number, color: string, alpha = 1): void {
     const ctx = this.ctx;

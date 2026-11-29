@@ -319,6 +319,15 @@ class BootMixin:
             cap["recording_degraded"] = True
         if self._overview_degraded:
             cap["overview_degraded"] = True
+        detector = getattr(self, "_microstructure", None)
+        if detector is not None:
+            raw_markers = cap.get("markers")
+            merged_markers = list(raw_markers) if isinstance(raw_markers, (list, tuple)) else []
+            for kind in detector.active_kinds:
+                if kind not in merged_markers:
+                    merged_markers.append(kind)
+            cap["markers"] = merged_markers
+            cap["microstructure"] = list(detector.active_kinds)
         return cap
 
     def _boot_blocking(self) -> tuple[SessionRecorder, TailData | None]:

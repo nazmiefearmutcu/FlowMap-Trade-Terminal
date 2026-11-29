@@ -98,6 +98,7 @@ export class Shading {
   private lastColMode: number | null = null;
   /** Black point (Tolerance), re-applied to every freshly built Heatmap. */
   private toleranceFloor = 0;
+  private liquidityMinSize = 0;
   /** Depth channel view, re-applied like {@link toleranceFloor}. */
   private depthChannel: DepthChannel = DEFAULT_DEPTH_CHANNEL;
   /** Chart style: normal field or pixel blocks. Re-applied
@@ -209,6 +210,7 @@ export class Shading {
     heatmap.normalizer = this.normalizer;
     heatmap.gamma = this.contrastGamma;
     heatmap.toleranceValue = this.toleranceFloor;
+    heatmap.liquidityMinSize = this.liquidityMinSize;
     heatmap.levelFloor = this.tickGroupingLevel();
     heatmap.pixel = this.chartStyle === 'pixel';
     heatmap.dpr = this.host.dpr();
@@ -229,11 +231,18 @@ export class Shading {
    * guarded against non-finite input (a NaN floor blanks the whole heatmap, and
    * this is reachable from `window.__flowmapLive` in dev/e2e builds).
    */
-  setTolerance(floor: number): void {
+  setTolerance(floor: number, minSize?: number): void {
     const f = Number.isFinite(floor) ? floor : 0;
     this.toleranceFloor = Math.min(100, Math.max(0, f));
+    if (minSize !== undefined) {
+      const m = Number.isFinite(minSize) ? minSize : 0;
+      this.liquidityMinSize = Math.max(0, m);
+    }
     const heatmap = this.host.heatmap();
-    if (heatmap) heatmap.toleranceValue = this.toleranceFloor;
+    if (heatmap) {
+      heatmap.toleranceValue = this.toleranceFloor;
+      heatmap.liquidityMinSize = this.liquidityMinSize;
+    }
     this.host.frameState.dirty = true;
   }
 

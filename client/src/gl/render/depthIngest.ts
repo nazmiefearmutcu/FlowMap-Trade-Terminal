@@ -289,20 +289,19 @@ export class DepthIngest {
         this.gpu.recreateRingForRows(rows);
         this.normSeeded = false;
         this.follow.initialPriceFramed = false;
+        this.follow.initialTimeFramed = false;
       }
     }
     let ring = this.ring!;
 
-    // col_seq regression — a column more than a whole ring behind the
-    // high-water mark cannot be a re-send or a history splice (neither comes
-    // through this path); it is a restarted sequence. `newestSeq` is max-only,
-    // so without this the live edge stays un-visible forever and TRACK is dead.
+    // col_seq regression — a restarted sequence below the high-water mark.
     if (this.frameState.newestSeq >= 0 && col.col_seq + ring.capacityCols < this.frameState.newestSeq) {
       this.resetOverlaysForNewSession();
       this.pendingSessionTimeline = null;
       this.gpu.recreateRingForRows(rows);
       this.normSeeded = false;
       this.follow.initialPriceFramed = false;
+      this.follow.initialTimeFramed = false;
       ring = this.ring!;
     }
 
@@ -311,27 +310,15 @@ export class DepthIngest {
       this.frameState.newestT0Ns = col.t0_ns;
     }
     const range = ring.residentRange();
-    // Omitted live columns still extend navigable history. Refresh this before
-    // an epoch remap clamps the camera, so a price change cannot pull a manual
-    // time window back to the last column uploaded into the resident ring.
+    // Omitted live columns still extend navigable history.
     this.camera.setTimeWindow({ floor: 0, newest: this.frameState.newestSeq, resident: range });
 
-    // Epoch change: the server moved p0, so a USER-OWNED price window (track /
-    // off) is now pointing at different prices. Remap the camera + tracked row
-    // through the two affines. `priceEpoch` only advances when the remap
-    // actually succeeded — the store may not hold the new epoch's params yet
-    // (onDepthColumn already tolerates that ordering above), and advancing
-    // regardless would strand a locked window on the old p0 forever.
     if (this.follow.priceEpoch !== col.epoch) {
       this.follow.remapPriceEpoch(col.epoch);
     }
 
-    // Deep scroll-back gate: when the user has panned back into history
-    // (follow off) and this live column sits past the resident window's right
-    // edge, DON'T write it — it would wrap-evict the region being viewed. The
-    // column stays on the server and is recoverable on go-live; the resident
-    // window keeps tracking the scrolled-back region the loader is filling.
-    if (!this.camera.followTime && range !== null && col.col_seq > range.newest + 1) {
+    // Deep scroll-back gate: omit live edge while panned back so backfill doesn't wrap-evict.
+    if (!this.camera.followTime && this.follow.initialTimeFramed && range !== null && col.col_seq > range.newest + 1) {
       this.benchmark?.count(col.final ? 'finalizedHistoryOmitted' : 'partialHistoryOmitted');
       return;
     }
@@ -507,6 +494,7 @@ export class DepthIngest {
     this.follow.priceTarget = null;
     this.follow.priceFitMemo = null;
     this.follow.initialPriceFramed = false;
+    this.follow.initialTimeFramed = false;
     this.follow.barPriceFitPending = false;
     this.camera.priceZoomBounds = null;
     this.camera.priceScale = null;

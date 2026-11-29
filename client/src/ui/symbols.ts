@@ -402,6 +402,7 @@ export function capabilityChips(capability: Record<string, unknown> | null | und
   const chips: string[] = [];
   const depth = honestDepthTier(capability);
   if (typeof depth === 'string') chips.push(depth.toUpperCase());
+  if (capability.aggregated === true) chips.push('MULTIBOOK');
   if (capability.depth_provenance === 'recorded-density') chips.push('RECORDED DENSITY');
   if (capability.synthetic === true) chips.push('SIM');
   const tape = capability.tape ?? capability.trades;
@@ -444,6 +445,7 @@ export function capabilityChips(capability: Record<string, unknown> | null | und
  * an inferred or missing aggressor side is a caution step-down on a bare chip.
  */
 export function capabilityChipClass(chip: string): string {
+  if (chip === 'MULTIBOOK') return 'cap cap--depth';
   if (chip === 'RECORDED DENSITY') return 'cap cap--depth cap--caution';
   // A simulated feed generates its book, prints and sides: fabricated, so the synthetic accent.
   if (chip === 'SIM') return 'cap cap--synth';
@@ -490,6 +492,7 @@ function isNoSideClaim(side: string): boolean {
  * translator it reads in English.
  */
 export function capabilityChipTitle(chip: string, t: Translate = englishT): string | undefined {
+  if (chip === 'MULTIBOOK') return t('capability.multibook');
   if (chip === 'RECORDED DENSITY') return t('depthChip.recorded');
   if (chip === 'SIM') return t('depthChip.simulated');
   if (chip.startsWith('TAPE')) {
@@ -516,6 +519,7 @@ export function capabilityChipTitle(chip: string, t: Translate = englishT): stri
  * A chip with no translated wording shows its token unchanged.
  */
 export function capabilityChipLabel(chip: string, t: Translate = activeT): string {
+  if (chip === 'MULTIBOOK') return t('capability.multibook');
   if (chip === 'RECORDED DENSITY') return t('chip.recordedDensity');
   if (chip === 'SIM') return t('chip.sim');
   if (chip === 'SYNTH' || chip === 'SYNTH_PROFILE') return t('chip.synth');

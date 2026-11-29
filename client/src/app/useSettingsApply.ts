@@ -33,7 +33,7 @@ export function useSettingsApply(
       r.setOverlayVisibility(settings.overlays); // idempotent
       r.setBubbleMinSize(settings.bubbleMinSize); // idempotent
       r.setContrast(gammaForContrast(settings.contrast)); // idempotent
-      r.setTolerance(settings.tolerance); // calibrated against visible liquidity
+      r.setTolerance(settings.tolerance, settings.liquidityMinSize); // calibrated + absolute liquidity floor
       r.setColormap(settings.colormap); // idempotent
       // Same (theme, colormap) source of truth as the boot path; the signature
       // gate inside makes this a no-op unless the pair actually changed.

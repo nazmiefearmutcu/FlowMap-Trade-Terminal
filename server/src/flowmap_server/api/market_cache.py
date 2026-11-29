@@ -506,6 +506,8 @@ async def default_quote_fn(market: str, symbol: str, *, eurex_service=None) -> Q
     from flowmap_server.feeds.asset_markets import is_asset_market
     from flowmap_server.feeds.equity import EQUITY_MARKETS
     from flowmap_server.feeds.global_equity import world_mic
+    from flowmap_server.feeds.hyperliquid import hyperliquid_coin, is_hyperliquid_market
+    from flowmap_server.feeds.multibook import is_multibook_market, primary_leg
 
     from flowmap_server.feeds.eurex_official import MARKET, contract_for
     if market == MARKET:
@@ -519,6 +521,32 @@ async def default_quote_fn(market: str, symbol: str, *, eurex_service=None) -> Q
                          spark=[bar.c for bar in candles[-SPARK_MAX:]],
                          as_of_ns=candles[-1].ts_ns if candles else 0,
                          stale=True, reachable=bool(candles))
+    if is_multibook_market(market):
+        leg = primary_leg(market, symbol)
+        quoted = await _crypto_quote(leg.market, leg.symbol)
+        return QuoteData(
+            market=market,
+            symbol=symbol.upper(),
+            price=quoted.price,
+            change_pct=quoted.change_pct,
+            spark=quoted.spark,
+            as_of_ns=quoted.as_of_ns,
+            stale=quoted.stale,
+            reachable=quoted.reachable,
+        )
+    if is_hyperliquid_market(market):
+        coin = hyperliquid_coin(symbol)
+        quoted = await _crypto_quote("binance-usdm", f"{coin}USDT")
+        return QuoteData(
+            market=market,
+            symbol=coin,
+            price=quoted.price,
+            change_pct=quoted.change_pct,
+            spark=quoted.spark,
+            as_of_ns=quoted.as_of_ns,
+            stale=quoted.stale,
+            reachable=quoted.reachable,
+        )
     if market == "crypto" or is_crypto_market(market):
         return await _crypto_quote(market if market != "crypto" else "binance-spot", symbol)
     if market in EQUITY_MARKETS or market == "equity":

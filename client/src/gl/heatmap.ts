@@ -16,8 +16,9 @@ import type { ViewportNormalizer } from './normalize';
 import { heatmapProgram } from './heatmapProgram';
 import { TileRing } from './tileRing';
 import { rowToPrice, type PriceScale } from './priceScale';
+import { computeLiquidityFloor } from './liquidityFilter';
 
-import { HeatmapView, HeatmapEncoding, DEPTH_CHANNEL_CODE, pixelBlockPx, TILE_UNIT, LUT_UNIT, MIP1_UNIT, MIP2_UNIT, ROWMIP_UNIT, GEOMETRY_UNIT, RESOLUTION_UNIT, DEFAULT_DISPLAY_GAMMA, TRANSFER_LOG_SCALE, TRANSFER_LOW_SPAN, DEFAULT_KNEE_FRACTION, clampKneeFraction, TOLERANCE_MAX_FLOOR, floorForTolerance, selectLevel, levelBlendFor, SmoothPlan, smoothPlanFor, rowSmoothDyFor, gaussianTaps, effectiveRowMode, rowMipSoftenFor, SMOOTH_ROW_MIP_SIGMA_PX, rowMipWeightsFor, sanitizeDpr, uploadFloatArray } from './heatmapMath';
+import { HeatmapView, HeatmapEncoding, DEPTH_CHANNEL_CODE, pixelBlockPx, TILE_UNIT, LUT_UNIT, MIP1_UNIT, MIP2_UNIT, ROWMIP_UNIT, GEOMETRY_UNIT, RESOLUTION_UNIT, DEFAULT_DISPLAY_GAMMA, TRANSFER_LOG_SCALE, TRANSFER_LOW_SPAN, DEFAULT_KNEE_FRACTION, clampKneeFraction, selectLevel, levelBlendFor, SmoothPlan, smoothPlanFor, rowSmoothDyFor, gaussianTaps, effectiveRowMode, rowMipSoftenFor, SMOOTH_ROW_MIP_SIGMA_PX, rowMipWeightsFor, sanitizeDpr, uploadFloatArray } from './heatmapMath';
 export * from './heatmapMath';
 
 type UniformName =
@@ -120,6 +121,9 @@ export class Heatmap {
 
   /** Raw 0–100 noise-filter position; null retains the explicit floor API. */
   toleranceValue: number | null = null;
+
+  /** Absolute resting size floor in venue base units (0 = disabled). */
+  liquidityMinSize = 0;
 
   /**
    * Depth channel mode: the `u_channel` code fed to the
@@ -600,20 +604,15 @@ export class Heatmap {
   /** Scale the black point smoothly by the pixel's effective row footprint. */
   private uploadFloor(physicalProjection: boolean, plan: FramePlan): void {
     const gl = this.gl;
-    let floorRows = 1;
-    if (!physicalProjection) {
-      const coarse = plan.nRowTaps * plan.blk;
-      if (plan.rowFade > 0) floorRows = 1 + (coarse - 1) * plan.rowFade;
-      else if (plan.levelFade > 0) {
-        const fine = plan.nRowTapsFine * Math.max(1, plan.blk / 4);
-        floorRows = fine + (coarse - fine) * plan.levelFade;
-      } else floorRows = coarse;
-    }
-    const calibratedFloor = this.toleranceValue === null
-      ? this.floor : floorForTolerance(this.toleranceValue, this.normalizer);
-    const floor = Math.min(TOLERANCE_MAX_FLOOR, Math.max(0, calibratedFloor) * floorRows);
+    const { floor, floorScale } = computeLiquidityFloor({
+      physicalProjection, plan,
+      toleranceValue: this.toleranceValue, explicitFloor: this.floor,
+      liquidityMinSize: this.liquidityMinSize,
+      decodeScale: this.encoding.decodeScale, norm: this.encoding.norm,
+      normalizer: this.normalizer,
+    });
     gl.uniform1f(this.u.u_floor, floor);
-    gl.uniform1f(this.u.u_floorScale, 1 / Math.max(1 - floor, 1e-6));
+    gl.uniform1f(this.u.u_floorScale, floorScale);
   }
 
   /**

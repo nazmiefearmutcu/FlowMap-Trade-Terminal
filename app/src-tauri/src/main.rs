@@ -64,7 +64,7 @@ use sidecar::{
 };
 use supervisor::{
     publish, retry_sidecar, sidecar_status, spawn_supervisor, Phase, Supervisor, SupervisorCommand,
-    STARTUP_HEALTH_TIMEOUT,
+    STARTUP_PORT_TIMEOUT,
 };
 use tauri::path::BaseDirectory;
 use tauri::{AppHandle, Manager, State, WebviewUrl, WebviewWindowBuilder};
@@ -594,7 +594,7 @@ fn start_bundled_sidecar(
             &text(lang, Key::RuntimeMissing).replace("{}", runtime_hint()),
         ),
     };
-    let launch = Launch {
+    let mut launch = Launch {
         python,
         data_dir: data_dir.to_path_buf(),
         log_path: data_dir.join("flowmap-server.log"),
@@ -604,35 +604,63 @@ fn start_bundled_sidecar(
         lang,
         recording: Arc::clone(recording),
     };
-    let mut child = match spawn_sidecar(&launch, 0) {
-        Ok(child) => child,
-        Err(err) => {
-            let log = text(lang, Key::LogAt).replace("{}", &launch.log_path.display().to_string());
-            fatal(
-                lang,
-                &format!(
-                    "{}\n\n{log}",
-                    text(lang, Key::Spawn).replace("{}", &err.to_string())
-                ),
-            );
+    let mut child = {
+        let mut ready_child = None;
+        for attempt in 0..=1u32 {
+            if attempt == 1 {
+                let next_port = match free_loopback_port() {
+                    Ok(p) => p,
+                    Err(err) => fatal(lang, &text(lang, Key::Port).replace("{}", &err.to_string())),
+                };
+                launch.port = next_port;
+                shell_log(&format!(
+                    "retrying sidecar startup on fresh port :{next_port} after early exit"
+                ));
+            }
+            let mut candidate = match spawn_sidecar(&launch, attempt) {
+                Ok(child) => child,
+                Err(err) => {
+                    let log = text(lang, Key::LogAt)
+                        .replace("{}", &launch.log_path.display().to_string());
+                    fatal(
+                        lang,
+                        &format!(
+                            "{}\n\n{log}",
+                            text(lang, Key::Spawn).replace("{}", &err.to_string())
+                        ),
+                    );
+                }
+            };
+            // The window receives the token only once the operating system confirms that this
+            // child owns the port. A process that took the port first never sees the token,
+            // and the app stops with a dialog.
+            match listener::wait_until_owned(&mut candidate, launch.port, STARTUP_PORT_TIMEOUT) {
+                Ok(()) => {
+                    ready_child = Some(candidate);
+                    break;
+                }
+                Err(err) => {
+                    shell_log(&format!("the sidecar did not take its port: {err}"));
+                    // The child never listened, so it has no recorder to flush (as in the supervisor).
+                    stop_child(&mut candidate, RESTART_STOP);
+                    if attempt == 0 && err.contains("exited") {
+                        continue;
+                    }
+                    let log = text(lang, Key::LogAt)
+                        .replace("{}", &launch.log_path.display().to_string());
+                    fatal(
+                        lang,
+                        &format!(
+                            "{}\n\n{log}",
+                            text(lang, Key::NotListening).replace("{}", &err)
+                        ),
+                    );
+                }
+            }
         }
+        ready_child.expect("loop either breaks with child or exits via fatal")
     };
-    // The window receives the token only once the operating system confirms that this
-    // child owns the port. A process that took the port first never sees the token,
-    // and the app stops with a dialog.
-    if let Err(err) = listener::wait_until_owned(&mut child, port, STARTUP_HEALTH_TIMEOUT) {
-        shell_log(&format!("the sidecar did not take its port: {err}"));
-        // The child never listened, so it has no recorder to flush (as in the supervisor).
-        stop_child(&mut child, RESTART_STOP);
-        let log = text(lang, Key::LogAt).replace("{}", &launch.log_path.display().to_string());
-        fatal(
-            lang,
-            &format!(
-                "{}\n\n{log}",
-                text(lang, Key::NotListening).replace("{}", &err)
-            ),
-        );
-    }
+    let port = launch.port;
     if benchmark {
         let info = serde_json::json!({
             "identifier": BENCHMARK_IDENTIFIER, "rootPid": std::process::id(),

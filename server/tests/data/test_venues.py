@@ -99,7 +99,7 @@ def test_catalog_leads_with_sim_and_equity() -> None:
 def test_catalog_is_the_whole_reachable_crypto_set_minus_the_unstreamable() -> None:
     catalog = venue_catalog()
     listed = {v.id for v in catalog if v.asset_class == "crypto"}
-    assert listed == set(CRYPTO_EXCHANGES)
+    assert listed == set(CRYPTO_EXCHANGES) | {"multibook"}
     assert len(listed) > 100, "ccxt venues missing — is the `market` extra installed?"
     # The exclusion lives in the venue set itself, not in this projection: the
     # catalog and the router must never disagree about what is subscribable.
@@ -111,13 +111,16 @@ def test_catalog_is_the_whole_reachable_crypto_set_minus_the_unstreamable() -> N
 
 def test_catalog_native_flags_match_the_engines_connector_list() -> None:
     catalog = _by_id(venue_catalog())
+    flowmap_native = set(NATIVE_EXCHANGES) | {"hyperliquid", "multibook"}
     for venue_id, info in catalog.items():
         if info.asset_class != "crypto":
             continue
-        assert info.native is (venue_id in NATIVE_EXCHANGES), venue_id
+        assert info.native is (venue_id in flowmap_native), venue_id
     assert catalog["binance"].native is True
     assert catalog["okx"].native is True
     assert catalog["kraken"].native is True
+    assert catalog["hyperliquid"].native is True
+    assert catalog["multibook"].native is True
     assert catalog["kucoin"].native is False
 
 
@@ -129,6 +132,7 @@ def test_catalog_segments_only_where_a_connector_takes_one() -> None:
     assert with_segments == {
         "binance": ("spot", "usdm", "coinm"),
         "bybit": ("spot", "linear", "inverse", "option"),
+        "multibook": ("perp", "spot"),
     }
     # OKX/Deribit encode the segment in the symbol, so offering one would be a
     # lie about the market string the feed accepts.

@@ -5,6 +5,7 @@ import { formatFixed, formatPrice } from '../i18n/format';
 import { getSnapshot, subscribe } from '../state/bookStore';
 import { useFlowMapStore } from '../state/store';
 import { bookTopOfBook, priceDecimals, fmtSz } from './DomLadder';
+import { PerpMetricsBar } from './PerpMetricsBar';
 import './MarketStrip.css';
 
 /** `label` identifies the button (test ids and the selected state); the window's caption is translated at render. */
@@ -133,6 +134,7 @@ export function MarketStrip({ rendererRef }: { rendererRef: RefObject<Renderer |
         <span>{stateText}</span><span data-testid="market-quote-age">{t('marketStrip.quoteAge', { age: quoteAgeText(quote?.receivedAtMs, Math.max(now, quote?.receivedAtMs ?? now), quoteAgeUnits) })}</span>
         {fromBook && <span data-testid="market-book-src">{t('marketStrip.fromBook')}</span>}
       </div>
+      <PerpMetricsBar market={sub?.market} symbol={sub?.symbol} mode={sub?.mode} priceDecimals={decimals} />
       <div className="market-strip__windows" role="group" aria-label={t('marketStrip.windowGroup')}>
         {WINDOWS.map(w => <button key={w.label} type="button" aria-pressed={selected === w.label}
           onClick={() => windowClick(w.label, w.ms)}

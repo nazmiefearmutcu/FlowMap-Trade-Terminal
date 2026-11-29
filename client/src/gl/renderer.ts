@@ -647,9 +647,9 @@ export class Renderer {
     this.shading.setColormap(colormap);
   }
 
-  /** Heatmap black point (Tolerance); see Shading.setTolerance. */
-  setTolerance(floor: number): void {
-    this.shading.setTolerance(floor);
+  /** Heatmap black point (Tolerance) and optional liquidity size floor; see Shading.setTolerance. */
+  setTolerance(floor: number, minSize?: number): void {
+    this.shading.setTolerance(floor, minSize);
   }
 
   /** Depth channel view; see Shading.setDepthChannel for the modes and the honesty rule. */
@@ -778,6 +778,9 @@ export class Renderer {
   goLive(): void {
     this.controller.goLive();
   }
+
+  /** Re-frame both time and price to the default live view at NOW. */
+  fitLiveView(): void { this.follow.fitLiveView(); }
 
   /**
    * Zoom the price axis about the centre of the grid, for the keyboard price-zoom
@@ -915,14 +918,10 @@ export class Renderer {
   // --- context-loss lifecycle (delegates; see render/gpuLifecycle.ts) -----
 
   /** Rebuild every GL object after a restore (a spy target: the restore path calls it by name). */
-  private recreateGL(): void {
-    this.gpu.recreateGL();
-  }
+  private recreateGL(): void { this.gpu.recreateGL(); }
 
   /** True while the GL context is lost, including the window before `webglcontextlost` fires. */
-  private glLost(): boolean {
-    return this.gpu.glLost();
-  }
+  private glLost(): boolean { return this.gpu.glLost(); }
 
   // --- test-only perf hooks (driven by tests/e2e/perf.spec) ---------------------
 

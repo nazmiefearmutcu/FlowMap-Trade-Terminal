@@ -22,6 +22,7 @@ export interface AppOverlaysProps {
   intelOpen: boolean;
   activeMarket: string;
   activeSymbol: string;
+  onSelectSymbol?: (market: string, symbol: string) => void;
   onCloseIntel: () => void;
   /** The research drawer's source list: close the drawer and open the About dialog. */
   onOpenSources: () => void;
@@ -45,7 +46,7 @@ export interface AppOverlaysProps {
  */
 export function AppOverlays({
   rendererRef, settings, replay, applyPatch, settingsOpen, onCloseSettings, onOpenAbout,
-  intelOpen, activeMarket, activeSymbol, onCloseIntel, onOpenSources, optionsOpen, onCloseOptions,
+  intelOpen, activeMarket, activeSymbol, onSelectSymbol, onCloseIntel, onOpenSources, optionsOpen, onCloseOptions,
   aboutOpen, onCloseAbout,
   helpOpen, onCloseHelp, replayPicker, onCloseReplayPicker, onReplayConfirm,
 }: AppOverlaysProps): JSX.Element {
@@ -62,6 +63,9 @@ export function AppOverlays({
           onChange={applyPatch}
           onClose={onCloseSettings}
           onOpenAbout={onOpenAbout}
+          activeMarket={activeMarket}
+          activeSymbol={activeSymbol}
+          onSelectSymbol={onSelectSymbol}
         />
       )}
 

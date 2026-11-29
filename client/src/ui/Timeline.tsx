@@ -153,7 +153,7 @@ export function Timeline({ rendererRef }: TimelineProps): JSX.Element {
     : t('transport.attachWait');
 
   return (
-    <footer className="timeline" data-testid="timeline">
+    <footer className={`timeline${isReplay ? '' : ' timeline--live'}`} data-testid="timeline">
       {/* The installed version, in the bottom-left corner of the window. */}
       <span className="timeline__version" data-testid="app-version" title={t('about.version', { version: APP_VERSION })}>
         v{APP_VERSION}

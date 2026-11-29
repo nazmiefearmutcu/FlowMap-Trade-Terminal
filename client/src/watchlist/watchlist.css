@@ -60,9 +60,9 @@
 .watchlist__row {
   display: flex;
   align-items: center;
-  gap: var(--sp-2);
+  gap: 5px;
   height: 24px;
-  padding: 0 var(--sp-3);
+  padding: 0 8px;
   border-left: 2px solid transparent;
   cursor: pointer;
   user-select: none;
@@ -107,8 +107,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 24px;
-  min-height: 24px;
+  min-width: 18px;
+  min-height: 22px;
   font-size: var(--fs-xs);
   line-height: 1;
   color: var(--warn);
@@ -158,10 +158,10 @@ button.watchlist__sym:focus-visible {
 
 .watchlist__spark {
   /* Shrinkable: when the row squeezes, the label keeps its floor and the
-     spark narrows first (down to a legible 24px stub). */
+     spark narrows first (down to a legible 18px stub). */
   flex: 0 1 auto;
-  min-width: 24px;
-  width: 40px;
+  min-width: 18px;
+  width: 28px;
   display: block;
 }
 
@@ -195,7 +195,7 @@ button.watchlist__sym:focus-visible {
 
 .watchlist__px {
   flex: 0 0 auto;
-  min-width: 52px;
+  min-width: 0;
   text-align: right;
   font-family: var(--font-mono);
   font-size: var(--fs-xs);
@@ -209,7 +209,7 @@ button.watchlist__sym:focus-visible {
 
 .watchlist__chg {
   flex: 0 0 auto;
-  min-width: 48px;
+  min-width: 42px;
   text-align: right;
   font-family: var(--font-mono);
   font-size: var(--fs-2xs);
@@ -239,14 +239,10 @@ button.watchlist__sym:focus-visible {
 }
 
 .watchlist__chip {
-  /* Shrinkable + truncatable: never let a status chip collapse the label. */
-  flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  flex: 0 0 auto;
   white-space: nowrap;
   font-size: var(--fs-2xs);
-  letter-spacing: 0.05em;
+  letter-spacing: 0.04em;
   text-transform: uppercase;
   padding: 0 4px;
   border-radius: var(--r-1);

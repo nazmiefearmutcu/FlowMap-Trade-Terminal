@@ -1,0 +1,129 @@
+.split-pane {
+  display: flex;
+  flex-direction: column;
+  width: clamp(220px, var(--desk-split-width, 300px), 36vw);
+  min-width: 220px;
+  max-width: 45vw;
+  flex-shrink: 0;
+  border-left: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--text);
+}
+
+.split-pane__head {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 4px;
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg-inset);
+  font-family: var(--font-ui);
+  font-size: var(--fs-2xs);
+  overflow: hidden;
+}
+
+.split-pane__tabs,
+.split-pane__tfs {
+  display: inline-flex;
+  border: 1px solid var(--line);
+  border-radius: var(--r-1);
+  overflow: hidden;
+}
+
+.split-pane__tabs button,
+.split-pane__tfs button {
+  padding: 2px 6px;
+  border: none;
+  background: transparent;
+  color: var(--text-2);
+  font-family: var(--font-ui);
+  font-size: var(--fs-2xs);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.split-pane__tabs button[aria-pressed='true'],
+.split-pane__tfs button[aria-pressed='true'] {
+  background: var(--accent-dim);
+  color: var(--accent-bright);
+}
+
+.split-pane__form {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  flex: 1;
+}
+
+.split-pane__form input {
+  width: 100%;
+  min-width: 68px;
+  padding: 2px 5px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-1);
+  background: var(--bg-1);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--fs-2xs);
+}
+
+.split-pane__form button,
+.split-pane__close {
+  padding: 2px 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-1);
+  background: var(--bg-1);
+  color: var(--text-2);
+  font-family: var(--font-ui);
+  font-size: var(--fs-2xs);
+  cursor: pointer;
+}
+
+.split-pane__close {
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  line-height: 1;
+}
+
+.split-pane__meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--line-soft);
+  font-family: var(--font-mono);
+  font-size: var(--fs-2xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.split-pane__spread {
+  color: var(--text-3);
+}
+
+.split-pane__body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+
+.split-pane__canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.split-pane__empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-3);
+  font-family: var(--font-ui);
+  font-size: var(--fs-xs);
+  pointer-events: none;
+}

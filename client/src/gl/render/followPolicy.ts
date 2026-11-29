@@ -105,6 +105,7 @@ export class FollowPolicy {
   priceFitMemo: { lo: number; hi: number; newest: number; rowBottom: number; rowSpan: number } | null =
     null;
   initialPriceFramed = false;
+  initialTimeFramed = false;
   /** Late bars can change hybrid FIT after the last paused snapshot depth. */
   barPriceFitPending = false;
   pendingOverviewFit = false;
@@ -174,33 +175,24 @@ export class FollowPolicy {
   updateView(): void {
     const before = this.frameState.view;
     this.camera.priceScale = this.axis.overlayPriceMap()?.scale ?? null;
-    // Refresh the known TIME data window so user pan/zoom
-    // ops clamp to it (bounded overscroll past the history ends; zoom-out floor
-    // = resident coverage). See gl/camera.ts TimeWindow. No re-clamp here.
-    // Floor: the protocol's start of stream (0) while older history may still
-    // exist; once the loader reports exhaustion it is the loaded data edge, so
-    // the pan stops ON data instead of a region the server can never supply.
     const range = this.host.ring()?.residentRange() ?? null;
     this.camera.setTimeWindow({
       floor: 0,
       newest: this.frameState.newestSeq,
       resident: range,
     });
-    if (this.camera.followTime) this.applyTimeFollowFrame();
+    if (this.camera.followTime || !this.initialTimeFramed) {
+      const wasFollowing = this.camera.followTime;
+      if (this.applyTimeFollowFrame()) {
+        this.initialTimeFramed = true;
+        if (!wasFollowing) this.camera.state = { ...this.camera.state, followTime: false };
+      }
+    }
     if (this.camera.followPrice === 'fit' || !this.initialPriceFramed) {
-      // A saved lock has no meaningful frame for a new instrument. Fit its
-      // first nonempty book once, then respect the user's existing follow mode.
       if (this.host.applyPriceFitFrame()) this.initialPriceFramed = true;
     }
     this.frameState.view = this.camera.toView();
-    // Re-apply the CURRENT eased lag (without stepping the dynamics — frame()
-    // owns the step) so the change-notify never carries the un-eased logical
-    // frame: this.frameState.view is otherwise jumped +1 column at this arrival, and
-    // consumers riding the seam (the timeline minimap) read forward-then-
-    // backward stepping at the column cadence.
-    // Absorb THIS arrival into the lag at zero-dt (the frame's glide step
-    // still owns consumption): the notify view is then display-continuous —
-    // the +1 column of logical advance is exactly cancelled by the longer trail.
+    // Absorb arrival into eased lag at zero-dt so view-changed listeners stay continuous.
     if (
       this.camera.followTime &&
       this.liveGlideActive() &&
@@ -213,9 +205,6 @@ export class FollowPolicy {
     if (this.liveLag > 0) {
       this.frameState.view = { ...this.frameState.view, colOffset: this.frameState.view.colOffset - this.liveLag };
     }
-    // Fire the view-changed seam only when a uniform actually moved: updateView
-    // runs per appended column while following, and most appends reframe a
-    // sub-pixel delta that must not spam listeners.
     if (
       this.frameState.view.colOffset !== before.colOffset ||
       this.frameState.view.colScale !== before.colScale ||
@@ -227,11 +216,11 @@ export class FollowPolicy {
   }
 
   /** Time half of the follow frame: right edge pinned to the newest column. */
-  private applyTimeFollowFrame(): void {
+  private applyTimeFollowFrame(): boolean {
     const ring = this.host.ring();
-    if (ring === null) return;
+    if (ring === null) return false;
     const range = ring.residentRange();
-    if (range === null) return;
+    if (range === null) return false;
 
     const cap = ring.capacityCols;
     const cssW = Math.max(1, this.host.cssWidth());
@@ -247,29 +236,21 @@ export class FollowPolicy {
       }
       visible = Math.max(1, this.frameState.newestSeq + 1 - start);
       this.camera.state = { ...this.camera.state, colCenter: this.frameState.newestSeq + 1 - visible / 2, colSpan: visible };
-      return;
+      return true;
     }
     if (this.userTimeZoomed) {
-      // The user's time zoom is sacred — GO LIVE /
-      // any follow re-arm keeps EXACTLY their span (float, un-rounded) and only
-      // slides the right edge. NO default-window clamp and NO data clamp here:
-      // the SAME camera limits the wheel zoom already respected (minColSpan /
-      // the residency-scaled zoom-out cap) are re-applied by setTimeFrame,
-      // so a span the user could reach passes through unchanged. (The data
-      // min() below stays on the default path only — clamping a preserved
-      // zoom to ring capacity snapped 17136 → 8634 in live verification.)
       visible = this.camera.state.colSpan;
       if (!Number.isFinite(visible) || visible < 1) visible = MIN_VISIBLE_COLS;
       this.camera.setTimeFrame(this.frameState.newestSeq - visible + 1, visible);
-      return;
+      return true;
     } else {
       visible = Math.round(cssW / this.host.columnPx);
       visible = clamp(visible, MIN_VISIBLE_COLS, this.host.maxVisibleCols);
     }
-    // Fill the width with what we have, then lock and scroll once it's full.
     visible = Math.min(visible, cap, range.count);
 
     this.camera.setTimeFrame(range.newest - visible + 1, visible);
+    return true;
   }
 
   /**
@@ -488,6 +469,7 @@ export class FollowPolicy {
 
   /** A user gesture changed the camera: recompute uniforms, request a redraw. */
   onCameraChanged(): void {
+    this.initialTimeFramed = true;
     if (!this.camera.followTime) this.releaseLiveGlide();
     this.frameState.view = this.camera.toView();
     this.frameState.dirty = true;
@@ -519,6 +501,23 @@ export class FollowPolicy {
     else this.camera.setFollowTime(true);
     // Leaving scroll-back: allow live appends to re-anchor the ring at the
     // live edge and let the loader probe again on the next pan.
+    this.host.resetHistory();
+    this.priceTarget = null;
+    this.priceFitMemo = null;
+    this.updateView();
+    this.frameState.dirty = true;
+    this.frameState.viewMoved = true;
+  }
+
+  /** Re-frame both axes to the default live view at NOW (without zooming out to full disk history). */
+  fitLiveView(): void {
+    this.requestedTimeWindow = undefined;
+    this.userTimeZoomed = false;
+    this.pendingOverviewFit = false;
+    this.wantFollowTime = true;
+    this.wantPriceFollow = 'fit';
+    this.camera.setFollowTime(true);
+    this.camera.setPriceFollow('fit');
     this.host.resetHistory();
     this.priceTarget = null;
     this.priceFitMemo = null;

@@ -45,6 +45,8 @@ interface CrosshairProps {
 interface HoverState {
   x: number;
   y: number;
+  cw: number;
+  ch: number;
   readout: CrosshairReadout | null;
 }
 
@@ -104,7 +106,8 @@ useEffect(() => {
   const canvas = canvasRef.current;
   if (!canvas) return;
 
-  let pointer: { x: number; y: number } | null = null;
+  let rawPointer: { clientX: number; clientY: number } | null = null;
+  let dragging = false;
   // While the pointer is still, the camera and data move underneath it, so the
   // readout is re-read about ten times a second. Re-reading every frame (60/s)
   // with a motionless cursor was constant CPU work for no visible change.
@@ -114,10 +117,26 @@ useEffect(() => {
     if (reprobeTimer) window.clearTimeout(reprobeTimer);
     reprobeTimer = 0;
   };
+  const clearHover = (): void => {
+    rawPointer = null;
+    // The A alert key must not anchor on the price left behind by a pointer that
+    // has already gone or started dragging.
+    clearProbeSpot();
+    clearReprobe();
+    if (rafRef.current) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = 0;
+    }
+    setHover(null);
+  };
   const probe = (): void => {
       rafRef.current = 0;
-      if (!pointer) return;
-      const { x, y } = pointer;
+      if (!rawPointer || dragging) return;
+      const rect = canvas.getBoundingClientRect();
+      const x = rawPointer.clientX - rect.left;
+      const y = rawPointer.clientY - rect.top;
+      const cw = rect.width || canvas.clientWidth;
+      const ch = rect.height || canvas.clientHeight;
       const renderer = rendererRef.current;
       const readout = renderer ? renderer.probeAt(x, y) : null;
       // Share the probe (price under the cursor) with feature components —
@@ -130,40 +149,51 @@ useEffect(() => {
         y,
         at: Date.now(),
       });
-      setHover(prev => prev && prev.x === x && prev.y === y && sameReadout(prev.readout, readout) ? prev : { x, y, readout });
+      setHover(prev => prev && prev.x === x && prev.y === y && prev.cw === cw && prev.ch === ch && sameReadout(prev.readout, readout)
+        ? prev
+        : { x, y, cw, ch, readout });
       // Only changed readouts commit a React render. The next probe is due in
       // REPROBE_MS, not on the next frame.
       reprobeTimer = window.setTimeout(() => {
         reprobeTimer = 0;
-        if (pointer && !rafRef.current) rafRef.current = requestAnimationFrame(probe);
+        if (rawPointer && !dragging && !rafRef.current) rafRef.current = requestAnimationFrame(probe);
       }, REPROBE_MS);
   };
+  const onDown = (e: PointerEvent): void => {
+    if (e.button !== 0) return;
+    dragging = true;
+    clearHover();
+  };
+  const onUp = (): void => {
+    dragging = false;
+  };
   const onMove = (e: PointerEvent): void => {
-    const rect = canvas.getBoundingClientRect();
-    pointer = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+    if (dragging || ((e.buttons ?? 0) & 1) !== 0) {
+      if (rawPointer !== null) clearHover();
+      return;
+    }
+    rawPointer = { clientX: e.clientX, clientY: e.clientY };
     // A moving pointer probes immediately; the throttle only governs stillness.
     clearReprobe();
     if (!rafRef.current) rafRef.current = requestAnimationFrame(probe);
   };
   const onLeave = (): void => {
-    pointer = null;
-    // The A alert key must not anchor on the price left behind by a pointer that
-    // has already gone.
-    clearProbeSpot();
-    clearReprobe();
-    if (rafRef.current) {
-      cancelAnimationFrame(rafRef.current);
-      rafRef.current = 0;
-    }
-    setHover(null);
+    clearHover();
   };
 
+  canvas.addEventListener('pointerdown', onDown);
   canvas.addEventListener('pointermove', onMove);
   canvas.addEventListener('pointerleave', onLeave);
+  window.addEventListener('pointerup', onUp);
+  window.addEventListener('pointercancel', onUp);
   return () => {
-    pointer = null;
+    rawPointer = null;
+    dragging = false;
+    canvas.removeEventListener('pointerdown', onDown);
     canvas.removeEventListener('pointermove', onMove);
     canvas.removeEventListener('pointerleave', onLeave);
+    window.removeEventListener('pointerup', onUp);
+    window.removeEventListener('pointercancel', onUp);
     clearReprobe();
     if (rafRef.current) {
       cancelAnimationFrame(rafRef.current);
@@ -192,7 +222,7 @@ export function Crosshair({ canvasRef, rendererRef }: CrosshairProps): JSX.Eleme
   useCrosshairProbe(canvasRef, rendererRef, probeKeyRef, setHover);
 
   if (!hover) return null;
-  const { x, y, readout } = hover;
+  const { x, y, cw, ch, readout } = hover;
   // A session-relative (sim) timestamp is elapsed time from the session start, not
   // wall time: it reads the same T+ clock as the time axis, with no zone label.
   const sessionRelative = readout?.sessionClock === true || group === 'sim';
@@ -209,9 +239,6 @@ export function Crosshair({ canvasRef, rendererRef }: CrosshairProps): JSX.Eleme
   const tierCaution = tier === 'L2-SNAPSHOT' && !isSynth;
 
   // Place the readout box near the cursor, flipping away from edges and HeatLegend.
-  const canvas = canvasRef.current;
-  const cw = canvas?.clientWidth ?? 0;
-  const ch = canvas?.clientHeight ?? 0;
   const flipX = x > cw - 240;
   const flipY = y > ch - 150;
   const boxStyle: React.CSSProperties = {
