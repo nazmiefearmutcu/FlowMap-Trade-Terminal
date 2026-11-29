@@ -50,8 +50,9 @@ async function waitForOverview(page: Page, minimumBuckets = 30): Promise<void> {
     return plan?.stride === stride && plan.lo === lo && plan.hi === hi &&
       !stats.inFlight && stats.error === null && stats.buckets >= minimum && stats.resident &&
       stats.progress.loaded === stats.progress.total;
-  // SwiftShader can spend >45 s yielding a complete, healthy 480-bucket load.
-  }, minimumBuckets, { timeout: 90_000 }); } catch (error) {
+  // SwiftShader can spend >45 s yielding a complete, healthy 480-bucket load; on 2026-11-29
+  // CI drew at about 2 fps and loaded 256 of 320 buckets in 90 s, still progressing.
+  }, minimumBuckets, { timeout: 180_000 }); } catch (error) {
     const diagnostics = await page.evaluate(() => {
       const live = window.__flowmapLive!;
       const r = live.renderer, s = live.store.getState();
@@ -74,7 +75,7 @@ async function waitForOverview(page: Page, minimumBuckets = 30): Promise<void> {
 }
 
 test('whole history uses bounded coarse detail without cutting time, price or old heatmap', async ({ page }) => {
-  test.setTimeout(360_000);
+  test.setTimeout(600_000);
   const errors: string[] = [];
   page.on('framenavigated', frame => { if (frame === page.mainFrame()) console.log('history overview navigation', frame.url()); });
   page.on('pageerror', error => errors.push(error.message));

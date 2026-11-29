@@ -267,7 +267,9 @@ test('drawings: trendline draw → persist across reload (same symbol)', async (
     '[data-testid="draw-toolbar"] button[aria-label="Clear all drawings"]',
   );
   await expect(clearBtn).toBeEnabled();
-  await expect.poll(() => layerInk(page)).toBeGreaterThan(50);
+  // The overlay paints on a later frame; under CI's software GL a frame can take seconds, so
+  // this waits as long as the same check after the reload below.
+  await expect.poll(() => layerInk(page), { timeout: 15_000 }).toBeGreaterThan(50);
 
   // Persisted under the documented per-scope key (schema v1).
   const raw = await page.evaluate(() =>
