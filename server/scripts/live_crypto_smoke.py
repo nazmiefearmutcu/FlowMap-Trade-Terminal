@@ -17,7 +17,7 @@ were observed.
 Usage::
 
     .venv/bin/python scripts/live_crypto_smoke.py \
-        --exchange binance --market spot --symbol BTCUSDT --duration 30
+        --exchange binance --market spot --symbol BTCUSDT --duration 60
 """
 
 from __future__ import annotations
@@ -121,7 +121,9 @@ def main() -> int:
     ap.add_argument("--exchange", default="binance")
     ap.add_argument("--symbol", default="BTCUSDT")
     ap.add_argument("--market", default="spot", help="spot | usdm | '' (bare exchange)")
-    ap.add_argument("--duration", type=float, default=30.0, help="seconds")
+    # Loading three exchangeInfo documents takes ~20 s on a loaded machine before the first
+    # event; a 30 s window then reports a working feed as silent.
+    ap.add_argument("--duration", type=float, default=60.0, help="seconds")
     args = ap.parse_args()
     return asyncio.run(run(args))
 

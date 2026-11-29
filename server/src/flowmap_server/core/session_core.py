@@ -610,7 +610,9 @@ class Session(BootMixin, RecordingMixin, FanoutMixin, BookMixin, HistoryMixin):
             elif isinstance(ev, BarSample):
                 if ev.ts_ns < self._equity_warmup_before_ns:
                     continue
-                self._grid.on_bar_sample(ev.ts_ns, ev.o, ev.h, ev.l, ev.c, ev.volume)
+                self._grid.on_bar_sample(
+                    ev.ts_ns, ev.o, ev.h, ev.l, ev.c, ev.volume, buy=ev.buy, sell=ev.sell
+                )
                 if isinstance(self._feed, EquityFeed) and self._feed.tier == "keyless":
                     # A closed feed can be restarted on reattach. Its provider
                     # warmup is immutable at each sampled bar timestamp: do not

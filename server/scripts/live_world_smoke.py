@@ -24,7 +24,7 @@ from collections import Counter
 from flowmap_server.config import Config
 from flowmap_server.feeds.base import BarSample, BookState
 from flowmap_server.feeds.global_equity import GlobalEquityFeed, close_live_feed
-from flowmap_server.proto.events import BBO, Marker, Trade
+from flowmap_server.proto.events import BBO, SIDE_SRC_NA, Marker, Trade
 
 DEFAULT = [
     "2330@XTAI", "600519@XSHG", "000001@XSHE", "005930@XKRX", "VNM@XSTC", "RELIANCE@XNSE",
@@ -45,7 +45,9 @@ async def run_one(spec: str, duration: float) -> tuple[str, bool, bool, bool, st
     markers: list[str] = []
     first_trade: Trade | None = None
     deadline = time.monotonic() + duration
-    gen = feed.events()
+    # A closed market is booted the way the session boots it: its finite history preparation.
+    gen = feed.closed_history_events() if closed else feed.events()
+    sided = 0
     try:
         while True:
             remaining = deadline - time.monotonic()
@@ -64,6 +66,8 @@ async def run_one(spec: str, duration: float) -> tuple[str, bool, bool, bool, st
                     two_sided += 1
             elif isinstance(event, Trade):
                 first_trade = first_trade or event
+                if event.side_src != SIDE_SRC_NA:
+                    sided += 1
             elif isinstance(event, Marker):
                 markers.append(f"{event.kind}:{event.text[:40]}")
     finally:
@@ -73,7 +77,7 @@ async def run_one(spec: str, duration: float) -> tuple[str, bool, bool, bool, st
     line = (
         f"{spec:16} {'closed' if closed else 'open':6} depth={feed.capability['depth']:11} "
         f"book={counts[BookState.__name__]:4} (two-sided {two_sided:4}, levels {levels[0]}/{levels[1]}) "
-        f"bars={counts[BarSample.__name__]:4} bbo={counts[BBO.__name__]:3} trades={counts[Trade.__name__]:3} "
+        f"bars={counts[BarSample.__name__]:4} bbo={counts[BBO.__name__]:3} trades={counts[Trade.__name__]:3} sided={sided:3} "
         f"heatmap={'yes' if heatmap else 'NO '} tape={'yes' if tape else 'no '} "
         f"{'first trade ' + str((first_trade.price, first_trade.size, first_trade.venue)) if first_trade else ''} "
         f"{markers[:2] if markers else ''}"

@@ -693,16 +693,11 @@ class Grid:
 
     # -- trades / bars ---------------------------------------------------------
 
-    def on_bar_sample(
-        self, ts_ns: int, o: float, h: float, l: float, c: float, volume: float
-    ) -> None:
-        """Accept one provider OHLCV sample without creating a tape print.
-
-        Sampling has no aggressor split: buy/sell/CVD remain unchanged. The
-        approximate VWAP uses the bar's typical price and actual volume.
-        BookState must first advance to this sample's interval, so a stale
-        sample cannot silently overwrite a newer current bar.
-        """
+    def on_bar_sample(self, ts_ns: int, o: float, h: float, l: float, c: float,
+                      volume: float, *, buy: float = 0.0, sell: float = 0.0) -> None:
+        """One provider OHLCV sample, never a tape print. ``buy``/``sell`` are the
+        feed's inferred split (``cvd: inferred``); an invalid split is ignored whole.
+        VWAP uses the typical price; BookState must first reach this interval."""
         if not all(math.isfinite(v) for v in (o, h, l, c, volume)):
             return
         if min(o, h, l, c) <= 0.0 or volume < 0.0 or h < max(o, l, c) or l > min(o, h, c):
@@ -722,6 +717,9 @@ class Grid:
         self._c = c
         self._vwap_num_cum += ((h + l + c) / 3.0) * volume
         self._vwap_den_cum += volume
+        if math.isfinite(buy + sell) and min(buy, sell) >= 0.0 and buy + sell <= volume * 1.000001:
+            self._vol_buy, self._vol_sell = self._vol_buy + buy, self._vol_sell + sell
+            self._cvd_cum += buy - sell
 
     def on_trade(self, ts_ns: int, price: float, size: float, side: int) -> None:
         """Feed a trade into the current interval's bar accumulators.

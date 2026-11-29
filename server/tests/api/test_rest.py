@@ -209,7 +209,8 @@ async def test_symbols_equity_shortlist(client):
     # Honest capability mirrored from EquityFeed's keyless tier.
     assert entry["capability"]["depth"] == "SYNTH"
     assert entry["capability"]["tape"] == "poll"
-    assert entry["capability"]["trade_side"] == "na"
+    # Cboe BZX prints, sided by the quote rule against BZX's own book.
+    assert entry["capability"]["trade_side"] == "inferred"
     assert "note" not in entry  # equity is live (keyless SYNTH), like sim
 
 

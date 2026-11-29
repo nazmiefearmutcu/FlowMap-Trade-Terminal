@@ -183,7 +183,9 @@ class BootMixin:
                             self._on_book(ev)
                     elif isinstance(ev, BarSample):
                         if ev.ts_ns >= self._equity_warmup_before_ns:
-                            self._grid.on_bar_sample(ev.ts_ns, ev.o, ev.h, ev.l, ev.c, ev.volume)
+                            self._grid.on_bar_sample(
+                                ev.ts_ns, ev.o, ev.h, ev.l, ev.c, ev.volume, buy=ev.buy, sell=ev.sell
+                            )
                             self._equity_warmup_before_ns = ev.ts_ns + 1
                     elif isinstance(ev, events.Marker):
                         self._markers.append(ev)
@@ -201,6 +203,11 @@ class BootMixin:
                             )
                             self._tape.append(stamped)
                             self._record(lambda r, t=stamped: r.record_trade(t))
+                    elif isinstance(ev, events.BBO):
+                        # The closing quote the publisher states for the session shown: the
+                        # quote line's bid and ask, stamped with the session's own time.
+                        if self._bbo is None or ev.ts_ns >= self._bbo.ts_ns:
+                            self._bbo = ev
                 self._emit_closed_if_needed()
                 self._closed_history_prepared = True
             except Exception:

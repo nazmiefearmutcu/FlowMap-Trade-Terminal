@@ -221,12 +221,16 @@ def test_replayed_keyed_equity_recording_is_not_flagged_synthetic(tmp_path):
 
 
 def test_unrecorded_stand_in_matches_keyless_equity_tier():
-    """The equity stand-in is the keyless tier's own honesty fields, so the two
-    cannot drift apart."""
+    """The equity stand-in is the keyless tier's own depth and tape fields, so they
+    cannot drift apart. Side and CVD differ on purpose: the live tier infers them (BZX's
+    quotes, the bars' ticks), but a recording whose capability was never stored may
+    predate that, so its stand-in states ``na`` rather than claim sides it may not hold."""
     keyless = _CAPABILITY["keyless"]
     stand_in = unrecorded_capability("equity")
-    for key in ("depth", "tape", "trade_side", "cvd"):
+    for key in ("depth", "tape"):
         assert stand_in[key] == keyless[key]
+    assert keyless["cvd"] == "inferred" and stand_in["cvd"] == "na"
+    assert keyless["trade_side"] == "inferred" and stand_in["trade_side"] == "na"
 
 
 def test_stored_live_capability_is_replayed_as_recorded(tmp_path):

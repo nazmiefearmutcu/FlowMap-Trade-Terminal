@@ -37,6 +37,7 @@ from flowmap_server.proto.events import (
     MODE_L1_BAND,
     MODE_L2,
     SIDE_BUY,
+    SIDE_UNKNOWN,
     SIDE_SRC_EXCHANGE,
     BarColumn,
     DepthColumn,
@@ -1102,7 +1103,7 @@ async def test_equity_grid_reanchors_to_symbol_price():
     assert reanchored and all(d.ask is not None for d in reanchored)
 
 
-async def test_closed_equity_exposes_historical_price_and_last_partial_without_tape():
+async def test_closed_equity_exposes_historical_price_its_minutes_tape_and_inferred_delta():
     feed = _closed_equity_feed(180.0)
 
     async def bars_fn():
@@ -1120,8 +1121,18 @@ async def test_closed_equity_exposes_historical_price_and_last_partial_without_t
     assert bars and bars[-1].c == 182.0
     assert {bar.c for bar in bars} == {180.0, 181.0, 182.0}
     assert bars[-1].t0_ns == _eq_et_ns(2026, 7, 17, 15, 59)
-    assert all(bar.vol_buy == bar.vol_sell == bar.cvd_cum == 0 for bar in bars)
-    assert not sess._tape and not any(isinstance(msg, Trade) for msg in msgs)
+    # The closes tick up 180 -> 181 -> 182: the first minute has no tick to read, the next two
+    # are buying by the tick rule, so the session's inferred delta is 2,000 and nothing sold.
+    assert all(bar.vol_sell == 0 for bar in bars)
+    assert bars[-1].cvd_cum == 2000.0
+    # The tape is the session's three minutes, at their own time, venue ``bar``.
+    tape = [msg for msg in msgs if isinstance(msg, Trade)]
+    assert [(t.price, t.size, t.venue) for t in tape] == [
+        (180.0, 1000.0, "bar"), (181.0, 1000.0, "bar"), (182.0, 1000.0, "bar"),
+    ]
+    assert [t.ts_ns for t in tape] == [_eq_et_ns(2026, 7, 17, 15, 57 + i) for i in range(3)]
+    assert [t.side for t in tape] == [SIDE_UNKNOWN, SIDE_BUY, SIDE_BUY]
+    assert len(sess._tape) == 3
     assert sess._feed_state == "closed"
 
 
@@ -1204,13 +1215,21 @@ async def test_closed_equity_attaches_bounded_ready_snapshot_for_every_price_ban
     ), client), 10)
     # subscribe already has its ready snapshot, before run() can do more work.
     snapshot = _drain_all(client)
-    assert len(snapshot) < 1100
+    # Bounded: the frame's columns plus at most the session's tape snapshot (500 prints).
+    assert len(snapshot) < 1100 + 500
     prices = [msg for msg in snapshot if isinstance(msg, BarColumn)]
     assert prices and prices[-1].c == 183.89
     assert prices[-1].t0_ns == start + 389 * 60 * 10**9
-    assert all(np.isfinite(msg.c) and msg.vol_buy == msg.vol_sell == msg.cvd_cum == 0 for msg in prices)
+    # Every close ticks up, so the tick rule gives each minute after the first to the buyers:
+    # the session's delta is inferred from its bars, and nothing is ever sold.
+    assert all(np.isfinite(msg.c) and msg.vol_sell == 0 for msg in prices)
+    assert prices[-1].cvd_cum == pytest.approx(389 * 1000.0)
     assert any(isinstance(msg, Status) and msg.feed_state == "closed" and msg.next_open_ts is not None for msg in snapshot)
-    assert not any(isinstance(msg, Trade) for msg in snapshot)
+    # The closed tape is the shown session's own minutes, stamped with their own time.
+    tape = [msg for msg in snapshot if isinstance(msg, Trade)]
+    assert len(tape) == 390
+    assert all(t.venue == "bar" and t.size == 1000.0 for t in tape)
+    assert tape[-1].ts_ns == start + 389 * 60 * 10**9
     assert mgr.stats.snapshot()["drops"]["tx_lag"] == 0
     await asyncio.wait_for(sess.run_task, 5)
     assert mgr.stats.snapshot()["drops"]["tx_lag"] == 0
@@ -1245,12 +1264,14 @@ async def test_empty_closed_equity_retries_before_reattach_without_flooding_exis
     assert len(calls) == 2
     for client in (first, second):
         recovered = _drain_all(client)
-        assert len(recovered) < 1100
+        assert len(recovered) < 1100 + 500
         assert isinstance(recovered[0], Hello)
         assert any(isinstance(msg, EpochStart) for msg in recovered)
         assert [msg for msg in recovered if isinstance(msg, BarColumn)][-1].c == 183.89
         assert any(isinstance(msg, Status) and msg.feed_state == "closed" for msg in recovered)
-        assert not any(isinstance(msg, Trade) for msg in recovered)
+        # The recovered frame carries the session's minutes as its tape, once each.
+        tape = [msg for msg in recovered if isinstance(msg, Trade)]
+        assert len(tape) == len({t.ts_ns for t in tape}) == 390
     assert mgr.stats.snapshot()["drops"]["tx_lag"] == 0
 
 

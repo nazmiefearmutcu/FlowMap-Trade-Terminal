@@ -327,12 +327,13 @@ def test_open_xswx_states_the_l1_depth() -> None:
     assert feed.capability["depth"] == "L1"
 
 
-def test_open_xist_states_the_synth_depth_with_no_side() -> None:
+def test_open_xist_states_the_synth_depth_with_the_tick_rule_side() -> None:
     feed = _feed("XIST", FakeClock(_at(IST, THU, 12)), _cal(IST))
     assert feed.live_tier is LiveTier.LAST
     assert feed.capability["depth"] == "SYNTH"
-    assert feed.capability["trade_side"] == "na"
-    assert feed.capability["cvd"] == "na"
+    # No publisher states a side: the tick rule infers one, and the capability says so.
+    assert feed.capability["trade_side"] == "inferred"
+    assert feed.capability["cvd"] == "inferred"
 
 
 @pytest.mark.parametrize(("mic", "tz"), [("XTAI", TPE), ("XSWX", ZRH), ("XIST", IST)])
@@ -653,7 +654,10 @@ async def test_a_changed_last_print_is_emitted_again() -> None:
     events, _ = await _run(feed)
     trades = _trades(events)
     assert [t.price for t in trades] == [100.0, 101.0]
-    assert all(t.size == 5.0 and t.side_src == SIDE_SRC_NA for t in trades)
+    assert all(t.size == 5.0 for t in trades)
+    # The first print has no tick to read; the second is an uptick, so a buy by the tick rule.
+    assert [t.side for t in trades] == [SIDE_UNKNOWN, SIDE_BUY]
+    assert [t.side_src for t in trades] == [SIDE_SRC_NA, SIDE_SRC_INFERRED]
 
 
 async def test_a_tape_of_prints_is_deduplicated_across_polls() -> None:
@@ -674,7 +678,7 @@ async def test_a_tape_of_prints_is_deduplicated_across_polls() -> None:
     assert [(t.price, t.size) for t in trades] == [(100.5, 3.0), (100.5, 4.0)]
 
 
-async def test_the_quote_rule_infers_the_side_at_or_beyond_the_quotes_and_not_between() -> None:
+async def test_the_quote_rule_decides_at_the_quotes_and_the_tick_rule_between() -> None:
     start = _at(TPE, THU, 9)
     at_ask = LivePrint(price=100.5, size=1.0, ts_ns=start - 30 * SEC)
     at_bid = LivePrint(price=100.0, size=2.0, ts_ns=start - 20 * SEC)
@@ -693,8 +697,10 @@ async def test_the_quote_rule_infers_the_side_at_or_beyond_the_quotes_and_not_be
     events, _ = await _run(feed)
     trades = _trades(events)
     assert [t.price for t in trades] == [100.5, 100.0, 100.25]
-    assert [t.side for t in trades] == [SIDE_BUY, SIDE_SELL, SIDE_UNKNOWN]
-    assert [t.side_src for t in trades] == [SIDE_SRC_INFERRED, SIDE_SRC_INFERRED, SIDE_SRC_NA]
+    # At the ask a buy and at the bid a sell (quote rule); between the quotes the print is an
+    # uptick from 100.0, so the tick rule calls it a buy (Lee and Ready's order).
+    assert [t.side for t in trades] == [SIDE_BUY, SIDE_SELL, SIDE_BUY]
+    assert [t.side_src for t in trades] == [SIDE_SRC_INFERRED] * 3
 
 
 async def test_a_publisher_with_only_a_cumulative_volume_yields_one_print_sized_by_growth() -> None:

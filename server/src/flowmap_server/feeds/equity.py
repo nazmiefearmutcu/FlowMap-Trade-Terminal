@@ -76,10 +76,10 @@ from crocodile.core.schema.records import OHLCV as EqBar
 from crocodile.core.scheduler.calendar import MARKET_TZ, USMarketCalendar
 from crocodile.core.sink.base import Sink
 from crocodile.equity.depth.vap import reference_price as eq_reference_price
+from crocodile.core.tape import TickRule
 
 from flowmap_server.config import Config
 from flowmap_server.feeds.base import (
-    BarSample,
     BookState,
     BoundedFeedQueue,
     DropCounters,
@@ -95,6 +95,12 @@ from flowmap_server.feeds.equity_profile import (
     _ProfileBuilder,
 )
 from flowmap_server.feeds.equity_sink import _EquitySink
+from flowmap_server.feeds.session_tape import (
+    CboeUsTape,
+    session_prints,
+    split_bar_sample,
+    us_closing_quote,
+)
 from flowmap_server.proto.events import (
     SIDE_SRC_NA,
     SIDE_UNKNOWN,
@@ -228,6 +234,7 @@ class EquityFeed:
 
         # Lazily-created default keyless price poller (network; never in tests).
         self._poller: _GooglePricePoller | None = None
+        self._cboe: CboeUsTape | None = None
         # Server-wide telemetry aggregate (duck-typed). Feeds the
         # drop counters at the source: queue evictions + ts-gate drops.
         self._stats = stats
@@ -369,6 +376,7 @@ class EquityFeed:
             bars = []
         warmup = self._select_warmup_bars(bars)
         builder = _ProfileBuilder(self._profile_tick)
+        bar_rule = TickRule()
         last_bar_ts = 0
         ref: float | None = None
         for i, bar in enumerate(warmup):
@@ -380,9 +388,10 @@ class EquityFeed:
             # time as the cumulative volume-profile fills in.
             ref = float(bar.close)
             yield builder.book_state(ts, ref)
-            # Real published bar prices drive the historical overlay. They
-            # must not appear as received prints or invent an aggressor side.
-            yield BarSample(ts, float(bar.open), float(bar.high), float(bar.low), ref, float(bar.volume))
+            # Real published bar prices drive the historical overlay. They are
+            # never received prints; their volume is split by the tick rule on
+            # consecutive closes (``cvd: inferred``), so delta reads the session.
+            yield split_bar_sample(bar, bar_rule)
             if i % 8 == 7:
                 # A full session can finalize thousands of 1s columns. Let an
                 # unsubscribe/cancellation or another symbol switch through.
@@ -395,7 +404,17 @@ class EquityFeed:
             self.next_open_ts = next_open
             # session_break at the end of the visible profile (last bar), or
             # now when there were no warmup bars. Closed markets render the
-            # last session's SYNTH profile and emit NO stale live trades.
+            # last session's SYNTH profile and emit NO live trades: their tape
+            # is the shown session's own minutes, stamped with their own time.
+            if history_only:
+                for trade in session_prints(warmup, None, unit=False):
+                    yield trade
+                # Cboe BZX's quote, production wiring only: an injected test feed never
+                # touches the network.
+                if self._bars_fn is None and self._price_fn is None:
+                    quote = await us_closing_quote(self.symbol)
+                    if quote is not None:
+                        yield quote
             yield Marker(
                 ts_ns=last_bar_ts or now,
                 kind="session_break",
@@ -493,14 +512,12 @@ class EquityFeed:
                         # The same price is the two-sided split reference so the
                         # bid/ask boundary follows the live market.
                         ref = float(price)
-                        yield Trade(
-                            ts_ns=now,
-                            price=float(price),
-                            size=1.0,
-                            side=SIDE_UNKNOWN,
-                            side_src=SIDE_SRC_NA,
-                            venue=SYNTH_VENUE,
-                        )
+                        live = self._cboe.events(now) if self._cboe is not None else None
+                        for event in live if live is not None else [Trade(
+                            ts_ns=now, price=float(price), size=1.0, side=SIDE_UNKNOWN,
+                            side_src=SIDE_SRC_NA, venue=SYNTH_VENUE,
+                        )]:
+                            yield event
                     else:
                         self.poll_failures += 1
                         inc_poll = getattr(self._stats, "inc_poll_failures", None)
@@ -554,6 +571,10 @@ class EquityFeed:
         try:
             if self._price_fn is not None:
                 return await self._price_fn()
+            if self._bars_fn is None:  # production wiring: Cboe BZX's book first
+                self._cboe = self._cboe or CboeUsTape(self.symbol)
+                if (mid := await self._cboe.poll()) is not None:
+                    return mid
             if self._poller is None:
                 self._poller = _GooglePricePoller(self.symbol)
             return await self._poller.poll()
@@ -741,8 +762,10 @@ _CAPABILITY: dict[str, dict[str, object]] = {
     "keyless": {
         "depth": "SYNTH",
         "tape": "poll",
-        "trade_side": "na",
-        "cvd": "na",
+        # Cboe BZX's prints, sided by the quote rule against its own book (session_tape).
+        "trade_side": "inferred",
+        # The minute bars' volume is split by the tick rule (BarSample buy/sell).
+        "cvd": "inferred",
         "vwap": "approx",
         "markers": ["gap", "session_break"],
     },

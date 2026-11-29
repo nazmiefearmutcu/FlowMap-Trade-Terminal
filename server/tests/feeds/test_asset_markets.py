@@ -44,7 +44,7 @@ from flowmap_server.feeds.equity import is_equity_market
 from flowmap_server.feeds.equity_profile import _ProfileBuilder
 from flowmap_server.feeds.router import build_feed
 from flowmap_server.proto import events
-from flowmap_server.proto.events import Marker, Trade
+from flowmap_server.proto.events import SIDE_BUY, SIDE_SELL, SIDE_UNKNOWN, Marker, Trade
 
 SEC = 10**9
 UTC = datetime.timezone.utc
@@ -517,10 +517,22 @@ def test_two_zero_volume_minutes_at_different_prices_weigh_one_each() -> None:
     assert np.all(book.bid_sz == book.bid_sz[0])
 
 
-def test_a_daily_bar_counts_at_its_close_not_its_typical_price() -> None:
+def test_a_daily_bar_spreads_its_one_count_over_the_session_range() -> None:
     builder = _TimeProfileBuilder(0.01)
-    # Typical price (110 + 90 + 105) / 3 is about 101.67; the close is 105.
+    # Crocodile's session_range_profile: the range 90-110 is drawn, peaking at the typical
+    # price (110 + 90 + 105) / 3, about 101.67, and the whole bar still counts once.
     assert builder.add_bar(_daily(_utc(WED, 22), 100.0, 110.0, 90.0, 105.0, 0.0))
+    assert builder.total_volume() == pytest.approx(1.0)
+    book = builder.book_state(_utc(WED, 22), None)
+    assert len(book.bid_px) > 100
+    assert book.bid_px.min() == pytest.approx(90.0, abs=0.06)
+    assert book.bid_px.max() == pytest.approx(110.0, abs=0.06)
+    assert float(book.bid_px[int(np.argmax(book.bid_sz))]) == pytest.approx(101.67, abs=0.1)
+
+
+def test_a_daily_bar_at_one_price_counts_at_its_close() -> None:
+    builder = _TimeProfileBuilder(0.01)
+    assert builder.add_bar(_daily(_utc(WED, 22), 105.0, 105.0, 105.0, 105.0, 0.0))
     book = builder.book_state(_utc(WED, 22), None)
     assert len(book.bid_px) == 1
     assert book.bid_px[0] == pytest.approx(105.0)
@@ -589,7 +601,7 @@ async def test_a_futures_warmup_with_volume_bars_draws_a_normalised_volume_profi
 # --- 11. no chart bars: the profile grows from the polls --------------------------
 
 
-async def test_a_bond_without_chart_bars_draws_its_session_bar_at_the_last_price() -> None:
+async def test_a_bond_without_chart_bars_draws_its_session_range() -> None:
     clock = FakeClock(_utc(WED, 12))
     session = _quote_snap(captured_ns=clock.now_ns, last=4.2, high=4.3, low=4.1, volume=None)
     feed = _feed("bonds", "US10Y", clock, snapshots=Script(session, then=session))
@@ -597,9 +609,12 @@ async def test_a_bond_without_chart_bars_draws_its_session_bar_at_the_last_price
     assert [type(e) for e in out] == [BookState, BarSample]
     book = out[0]
     assert isinstance(book, BookState)
-    assert len(book.bid_px) + len(book.ask_px) == 1
-    level = float(np.concatenate([book.bid_px, book.ask_px])[0])
-    assert level == pytest.approx(4.2, abs=1e-3)
+    levels = np.concatenate([book.bid_px, book.ask_px])
+    # The session's figures (4.1 to 4.3) are drawn as a range, split at the last price 4.2.
+    assert len(levels) > 10
+    assert levels.min() == pytest.approx(4.1, abs=1e-3)
+    assert levels.max() == pytest.approx(4.3, abs=1e-3)
+    assert book.bid_px.max() <= 4.2 + 1e-9 < book.ask_px.min()
     sample = out[1]
     assert isinstance(sample, BarSample)
     assert (sample.o, sample.h, sample.l, sample.c) == (4.2, 4.3, 4.1, 4.2)
@@ -617,13 +632,14 @@ async def test_successive_bond_polls_at_different_prices_add_levels_to_the_book(
     out = await _take(feed.events(), cap=80)
     books = [e for e in out if isinstance(e, BookState)]
     counts = [len(b.bid_px) + len(b.ask_px) for b in books]
-    assert counts[0] == 1
+    assert counts[0] > 10
     assert counts == sorted(counts)
-    # The session bar is the baseline: the first poll adds the time since it at 4.25, so every
-    # polled price becomes a level beside the session's own.
-    assert counts[-1] == 4
+    # The session bar's range (4.1 to 4.3) is the baseline; a poll outside it (4.35) adds a
+    # level beside the session's own, and one inside it adds time to a level already drawn.
     final = np.sort(np.concatenate([books[-1].bid_px, books[-1].ask_px]))
-    assert final == pytest.approx([4.2, 4.25, 4.30, 4.35], abs=1e-3)
+    assert final.min() == pytest.approx(4.1, abs=1e-3)
+    assert final.max() == pytest.approx(4.35, abs=1e-3)
+    assert counts[-1] > counts[0]
 
 
 async def test_a_future_without_chart_bars_prints_and_adds_its_volume_growth() -> None:
@@ -714,13 +730,18 @@ def test_the_closing_print_of_a_daily_bar_alone_is_none() -> None:
 # --- 14. closed path -------------------------------------------------------------
 
 
-async def test_a_closed_saturday_draws_the_last_session_then_a_display_tick_and_a_break() -> None:
-    bars = [_minute(_utc(FRI, 20, m), 1.10, 1.11, 1.09, 1.10, 0.0) for m in range(3)]
+async def test_a_closed_saturday_draws_the_last_session_then_its_ticks_and_a_break() -> None:
+    closes = (1.10, 1.11, 1.105)
+    bars = [_minute(_utc(FRI, 20, m), 1.10, 1.11, 1.09, close, 0.0) for m, close in enumerate(closes)]
     feed = _feed("forex", "EURUSD", FakeClock(_utc(SAT, 12)), bars=bars)
     out = await _drain(feed.closed_history_events())
-    assert [type(e) for e in out] == [BookState, BarSample] * 3 + [Trade, Marker]
-    tick = out[-2]
-    assert isinstance(tick, Trade) and tick.venue == "synthetic" and tick.size == 1.0
+    # A currency pair trades no volume: each minute of the shown session is one display tick
+    # (size one, venue synthetic), its side the tick rule's on the closes.
+    assert [type(e) for e in out] == [BookState, BarSample] * 3 + [Trade] * 3 + [Marker]
+    ticks = [e for e in out if isinstance(e, Trade)]
+    assert all(t.venue == "synthetic" and t.size == 1.0 for t in ticks)
+    assert [t.ts_ns for t in ticks] == [_utc(FRI, 20, m) for m in range(3)]
+    assert [t.side for t in ticks] == [SIDE_UNKNOWN, SIDE_BUY, SIDE_SELL]
     closing = out[-1]
     assert isinstance(closing, Marker) and closing.kind == "session_break"
     assert feed.feed_state == "closed"

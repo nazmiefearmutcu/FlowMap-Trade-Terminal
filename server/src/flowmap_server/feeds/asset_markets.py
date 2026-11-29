@@ -323,6 +323,15 @@ async def asset_backfill_fn(
     """
     if market == 'futures-eurex-official':
         return []
+    from flowmap_server.feeds.hyperliquid import hyperliquid_coin, is_hyperliquid_market
+    from flowmap_server.feeds.multibook import is_multibook_market, primary_leg
+
+    if is_multibook_market(market):
+        leg = primary_leg(market, symbol)
+        return await world_backfill_fn(leg.market, leg.symbol, max_cols=max_cols, now_ns=now_ns)
+    if is_hyperliquid_market(market):
+        coin = hyperliquid_coin(symbol)
+        return await world_backfill_fn("binance-usdm", f"{coin}USDT", max_cols=max_cols, now_ns=now_ns)
     named = asset_market(market)
     if named is None:
         return await world_backfill_fn(market, symbol, max_cols=max_cols, now_ns=now_ns)
@@ -354,13 +363,16 @@ class _TimeProfileBuilder(_ProfileBuilder):
     """Time at price: every finite bar counts once, whatever its volume.
 
     A minute bar counts at its typical price. The session's own bar, the fallback when there
-    are no minutes, counts at its close: of a whole session only the last price is a price
-    the instrument is known to have spent time at.
+    are no minutes, spreads its one count over the session's range with Crocodile's
+    ``session_range_profile`` (SYNTHETIC: the range is stated, where inside it the instrument
+    spent its time is modelled), or counts at its close when the session stayed at one price.
     """
 
     def add_bar(self, bar: EqBar) -> bool:
         if not _bar_finite(bar):
             return False
+        if bar.interval != _MINUTE and float(bar.high) > float(bar.low):
+            return self.add_session(bar, 1.0)
         price = _typical_price(bar) if bar.interval == _MINUTE else float(bar.close)
         return self.add_volume(price, 1.0)
 
@@ -565,6 +577,10 @@ class AssetMarketFeed(GlobalEquityFeed):
                 builder.add_volume(price, minutes)
         elif snapshot.volume is not None and previous_volume is not None:
             builder.add_volume(price, snapshot.volume - previous_volume)
+
+    def _unit_ticks(self) -> bool:
+        """Currency pairs, indices and yields carry no traded volume: a minute is a tick."""
+        return self.kind in _TIME_PROFILE_KINDS
 
     @staticmethod
     def _closing_print(bars: Sequence[EqBar]) -> Trade | None:

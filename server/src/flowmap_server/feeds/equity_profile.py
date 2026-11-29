@@ -10,6 +10,7 @@ import math
 import numpy as np
 
 from crocodile.core.schema.records import OHLCV as EqBar
+from crocodile.core.tape import session_range_profile
 
 from flowmap_server.feeds.base import BookState
 
@@ -45,6 +46,13 @@ def _bar_finite(bar: EqBar) -> bool:
     return all(v is not None and math.isfinite(v) for v in vals) and bar.volume >= 0.0
 
 
+def _is_session_bar(bar: EqBar) -> bool:
+    """True for a bar that stands for a whole session (not a one-minute bar)
+    whose range is wider than a point."""
+    interval = getattr(bar, "interval", None)
+    return interval not in (None, "", "1m") and float(bar.high) > float(bar.low)
+
+
 def _typical_price(bar: EqBar) -> float:
     """Bar typical price ``(H+L+C)/3`` — the volume-at-price anchor and the
     same convention the approximate VWAP uses."""
@@ -71,15 +79,41 @@ class _ProfileBuilder:
 
     def add_bar(self, bar: EqBar) -> bool:
         """Add one bar's volume at its typical price. Returns False (skipped)
-        for non-finite/negative-volume bars or a non-positive typical price."""
+        for non-finite/negative-volume bars or a non-positive typical price.
+
+        A bar longer than a minute (the session's own bar, built from the
+        publisher's session figures when there are no minute bars) is not one
+        price: its volume is spread over its own range by Crocodile's
+        ``session_range_profile`` (SYNTHETIC), so the heatmap shows the range
+        the session traded through instead of a single line."""
         if not _bar_finite(bar):
             return False
         tp = _typical_price(bar)
         if not (tp > 0.0):
             return False
+        if _is_session_bar(bar):
+            return self.add_session(bar, float(bar.volume))
         idx = int(round(tp / self._tick))
         self._buckets[idx] = self._buckets.get(idx, 0.0) + float(bar.volume)
         return True
+
+    def add_session(self, bar: EqBar, weight: float) -> bool:
+        """Spread ``weight`` over a session bar's range, peaking at its typical
+        price (Crocodile's ``session_range_profile``). A session that traded
+        at one price is one bucket. Returns False when nothing was added."""
+        if not (math.isfinite(weight) and weight > 0.0):
+            return False
+        levels = session_range_profile(
+            high=float(bar.high),
+            low=float(bar.low),
+            close=float(bar.close),
+            volume=weight,
+            tick=self._tick,
+        )
+        added = False
+        for price, share in levels:
+            added = self.add_volume(price, share) or added
+        return added
 
     def add_volume(self, price: float, volume: float) -> bool:
         """Add a weight at a price directly (a polled volume change, a minute of time at

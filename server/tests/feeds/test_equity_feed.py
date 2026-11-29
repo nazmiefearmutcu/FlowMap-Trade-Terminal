@@ -457,7 +457,8 @@ async def test_closed_history_preparation_remains_finite_if_market_opens_during_
     feed = EquityFeed("AAPL", Config(), now_ns_fn=lambda: clock["now"], bars_fn=delayed_history, price_fn=forbidden_poll)
     assert feed.is_closed_now()
     events = [event async for event in feed.closed_history_events()]
-    assert [type(event) for event in events] == [BookState, BarSample, Marker]
+    # The shown session's one minute is the closed tape's one print (venue bar).
+    assert [type(event) for event in events] == [BookState, BarSample, Trade, Marker]
 
 
 # --- 5. market open ------------------------------------------------------------
@@ -602,8 +603,8 @@ def test_tier_keyless_when_no_keys():
     assert feed.capability == {
         "depth": "SYNTH",
         "tape": "poll",
-        "trade_side": "na",
-        "cvd": "na",  # SIDE_UNKNOWN is never counted -> cvd is meaningless
+        "trade_side": "inferred",
+        "cvd": "inferred",  # the minute bars' volume, split by the tick rule
         "vwap": "approx",
         "markers": ["gap", "session_break"],
     }

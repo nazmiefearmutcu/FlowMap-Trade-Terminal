@@ -57,19 +57,25 @@ from crocodile.core.schema.records import OHLCV as EqBar
 from crocodile.equity.universal.live.feed import LiveFeed
 from crocodile.equity.universal.live.model import TIER_RANK, LiveListing, LiveSnapshot, LiveTier
 from crocodile.equity.universal.live.registry import coverage, sources_for
+from crocodile.core.tape import TickRule
 
 from flowmap_server.config import Config
 from flowmap_server.core.backfill import Candle, default_backfill_fn
 from flowmap_server.feeds.base import BarSample, BookState, DropCounters, FeedEvent, ts_ns_sane
 from flowmap_server.feeds.equity import EquityFeed, _closed_marker_text
 from flowmap_server.feeds.equity_profile import _bar_ts, _ProfileBuilder
+from flowmap_server.feeds.session_tape import (
+    BAR_VENUE,
+    SYNTH_VENUE,
+    PollTape,
+    closing_bbo,
+    closing_print,
+    last_price_print,
+    session_prints,
+    split_bar_sample,
+)
 from flowmap_server.proto.events import (
     BBO,
-    SIDE_BUY,
-    SIDE_SELL,
-    SIDE_SRC_INFERRED,
-    SIDE_SRC_NA,
-    SIDE_UNKNOWN,
     Marker,
     Trade,
 )
@@ -100,13 +106,17 @@ _MINUTE_NS = 60 * 10**9
 # The chart source runs minutes behind the market. Up to this much of that delay is drawn with
 # the profile as last known; a longer silence is not a delay, and the picture starts cold.
 _DELAY_BRIDGE_MAX_NS = 30 * _MINUTE_NS
-_SYNTH_VENUE = "synthetic"
-_BAR_VENUE = "bar"
+_SYNTH_VENUE = SYNTH_VENUE
+_BAR_VENUE = BAR_VENUE
 _DEPTH_OF_TIER: dict[LiveTier, str] = {
     LiveTier.L2: "L2-snapshot",
     LiveTier.L1: "L1",
     LiveTier.LAST: "SYNTH",
 }
+
+# A closed market's closing quote is asked for once, bounded so a slow publisher cannot hold
+# the chart's start.
+_CLOSED_POLL_TIMEOUT_S = 8.0
 
 SnapshotFn = Callable[[], Awaitable[LiveSnapshot | None]]
 
@@ -196,11 +206,13 @@ def _declared_tier(mic: str) -> LiveTier:
 def world_capability(tier: LiveTier) -> dict[str, object]:
     """The capability a world feed states for one tier."""
     if tier is LiveTier.LAST:
+        # No publisher states a side here: prints carry the tick rule's side (uptick buy,
+        # downtick sell), so delta and order flow read as inferred, never as the exchange's.
         return {
             "depth": "SYNTH",
             "tape": "poll",
-            "trade_side": "na",
-            "cvd": "na",
+            "trade_side": "inferred",
+            "cvd": "inferred",
             "vwap": "approx",
             "markers": ["gap", "session_break"],
         }
@@ -288,11 +300,15 @@ class GlobalEquityFeed(EquityFeed):
 
     def _reset_tape_state(self) -> None:
         """Forget what the tape has seen: a fresh stream repeats nothing and owes nothing."""
-        self._seen_prints: set[tuple[int | None, float, float]] = set()
-        self._last_print_key: tuple[int | None, float | None, float | None] | None = None
-        self._last_volume: float | None = None
-        self._last_price: float | None = None
+        self._tape = PollTape(quote_rule=self.live_tier is not LiveTier.LAST)
+        self._bar_rule = TickRule()
         self._session_bar_snapshot: LiveSnapshot | None = None
+        self._closing_polled = False
+        self._closing_answer: LiveSnapshot | None = None
+
+    def _bar_sample(self, bar: EqBar) -> BarSample:
+        """A bar for the price overlay, its volume split by the tick rule (``cvd: inferred``)."""
+        return split_bar_sample(bar, self._bar_rule)
 
     # -- seams the asset markets replace (feeds.asset_markets) --------------------------
 
@@ -419,8 +435,14 @@ class GlobalEquityFeed(EquityFeed):
             return None
         self._session_bar_snapshot = snapshot
         last, high, low, volume = snapshot.last, snapshot.high, snapshot.low, snapshot.volume
-        if last is None or high is None or low is None or volume is None or not volume > 0.0:
+        if last is None or volume is None or not volume > 0.0:
             return None
+        if high is None or low is None:
+            # A board that states the open and the last price but no range: the session at
+            # least reached both. With neither, the session's bar is its last price alone.
+            stated = [value for value in (snapshot.open, last) if value is not None and value > 0.0]
+            high = max(stated) if high is None else high
+            low = min(stated) if low is None else low
         ts = snapshot.source_ts_ns if snapshot.source_ts_ns is not None else snapshot.captured_ns
         return EqBar(
             snapshot.source,
@@ -473,97 +495,81 @@ class GlobalEquityFeed(EquityFeed):
             observed_ns=snapshot.captured_ns,
         )
 
-    @staticmethod
-    def _side_of(price: float, snapshot: LiveSnapshot) -> tuple[int, int]:
-        """Quote rule against the publisher's own top of book; unknown between the quotes."""
-        bid, ask = snapshot.best_bid, snapshot.best_ask
-        if ask is not None and price >= ask.price:
-            return SIDE_BUY, SIDE_SRC_INFERRED
-        if bid is not None and price <= bid.price:
-            return SIDE_SELL, SIDE_SRC_INFERRED
-        return SIDE_UNKNOWN, SIDE_SRC_NA
-
     def _trades_of(self, snapshot: LiveSnapshot, now: int) -> list[Trade]:
-        """The prints this poll adds to the tape. Never repeats a print it already emitted."""
-        out: list[Trade] = []
-        book_tier = self.live_tier is not LiveTier.LAST
-        if snapshot.prints:
-            first_poll = not self._seen_prints
-            for item in snapshot.prints:
-                key = (item.ts_ns, item.price, item.size)
-                if key in self._seen_prints:
-                    continue
-                self._seen_prints.add(key)
-                if first_poll and item is not snapshot.prints[-1]:
-                    # The tape a first poll returns is history: it seeds the de-duplication.
-                    # Only its newest print, the publisher's last trade, opens the tape.
-                    continue
-                ts = item.ts_ns if item.ts_ns is not None and ts_ns_sane(item.ts_ns, now_ns=now) else now
-                side, src = self._side_of(item.price, snapshot) if book_tier else (SIDE_UNKNOWN, SIDE_SRC_NA)
-                out.append(Trade(ts_ns=ts, price=item.price, size=item.size, side=side,
-                                 side_src=src, venue=snapshot.source))
-            if len(self._seen_prints) > 4096:
-                self._seen_prints = {(i.ts_ns, i.price, i.size) for i in snapshot.prints}
-        elif snapshot.last is not None and snapshot.last_size is not None:
-            key3 = (snapshot.source_ts_ns, snapshot.last, snapshot.last_size)
-            volume_moved = (
-                snapshot.volume is not None
-                and self._last_volume is not None
-                and snapshot.volume > self._last_volume
-            )
-            # The first poll's last print opens the tape: it is the publisher's latest trade.
-            if self._last_print_key is None or key3 != self._last_print_key or volume_moved:
-                side, src = self._side_of(snapshot.last, snapshot) if book_tier else (SIDE_UNKNOWN, SIDE_SRC_NA)
-                out.append(Trade(ts_ns=now, price=snapshot.last, size=snapshot.last_size,
-                                 side=side, side_src=src, venue=snapshot.source))
-            self._last_print_key = key3
-        elif snapshot.last is not None:
-            grown = (
-                snapshot.volume - self._last_volume
-                if snapshot.volume is not None and self._last_volume is not None
-                else None
-            )
-            if grown is not None and grown > 0.0:
-                # The session volume grew by this much since the last poll: one print of that
-                # size at the last price (Crocodile's volume-delta derivation).
-                side, src = self._side_of(snapshot.last, snapshot) if book_tier else (SIDE_UNKNOWN, SIDE_SRC_NA)
-                out.append(Trade(ts_ns=now, price=snapshot.last, size=float(grown), side=side,
-                                 side_src=src, venue=snapshot.source))
-            elif self._last_price is None or snapshot.last != self._last_price:
-                # No size is published for it: a display-only last-price tick, exactly as the
-                # keyless US tape shows one.
-                out.append(Trade(ts_ns=now, price=snapshot.last, size=1.0, side=SIDE_UNKNOWN,
-                                 side_src=SIDE_SRC_NA, venue=_SYNTH_VENUE))
-        if snapshot.volume is not None:
-            self._last_volume = snapshot.volume
-        if snapshot.last is not None:
-            self._last_price = snapshot.last
-        return out
+        """The prints this poll adds to the tape (:class:`~.session_tape.PollTape`)."""
+        return self._tape.prints_of(snapshot, now, _SYNTH_VENUE)
+
+    # -- a closed market: the shown session's tape and closing quote ---------------------
+
+    def _unit_ticks(self) -> bool:
+        """True when the instrument's bars carry no volume, so a minute is a tick, not a print.
+
+        Listings trade volume; the asset markets that have none (currency pairs, indices,
+        yields) say so by overriding this."""
+        return False
+
+    async def _closing_snapshot(self) -> LiveSnapshot | None:
+        """The publisher's statement of the session just ended: one poll, bounded in time."""
+        if self._session_bar_snapshot is not None:
+            return self._session_bar_snapshot
+        if not self._closing_polled:
+            self._closing_polled = True
+            try:
+                self._closing_answer = await asyncio.wait_for(
+                    self._poll_snapshot_safe(), _CLOSED_POLL_TIMEOUT_S
+                )
+            except TimeoutError:
+                self._closing_answer = None
+        return self._closing_answer
+
+    async def _last_known_profile(
+        self, builder: _ProfileBuilder, last_bar_ts: int, now: int
+    ) -> AsyncIterator[FeedEvent]:
+        """A closed market with no bars and no session figures: one level at the last known
+        price (the last price, or the previous close when nothing traded), badged SYNTH."""
+        snapshot = await self._closing_snapshot()
+        price = snapshot.last_known if snapshot is not None else None
+        if snapshot is None or price is None or not (math.isfinite(price) and price > 0.0):
+            return
+        if builder.add_volume(float(price), 1.0):
+            stamp = snapshot.source_ts_ns
+            if stamp is None or not ts_ns_sane(stamp, now_ns=now):
+                stamp = last_bar_ts or now
+            yield builder.book_state(stamp, float(price))
+
+    async def _closed_session_events(
+        self, warmup: Sequence[EqBar], last_bar_ts: int, now: int
+    ) -> AsyncIterator[FeedEvent]:
+        """What a closed market can still show: the session's derived prints (without minute
+        bars: the closing print, the publisher's own tape or its last price), then the closing
+        quote. Every event carries the session's own time."""
+        snapshot = await self._closing_snapshot()
+        prev_close = snapshot.prev_close if snapshot is not None else None
+        prints = session_prints(warmup, prev_close, unit=self._unit_ticks())
+        if not prints:
+            closing = self._closing_print(warmup)
+            if closing is not None:
+                prints = [closing]
+            elif snapshot is not None and snapshot.prints:
+                self._tape = PollTape(quote_rule=self._tape.quote_rule, seed=prev_close)
+                prints = self._tape.publisher_prints(snapshot, now)
+            elif snapshot is not None:
+                single = last_price_print(snapshot, last_bar_ts, now)
+                prints = [single] if single is not None else []
+        for trade in sorted(prints, key=lambda item: item.ts_ns):
+            yield trade
+        if snapshot is not None:
+            stamp = snapshot.source_ts_ns
+            if stamp is None or not ts_ns_sane(stamp, now_ns=now):
+                stamp = max(last_bar_ts, prints[-1].ts_ns if prints else 0) or snapshot.captured_ns
+            quote = closing_bbo(snapshot, stamp)
+            if quote is not None:
+                yield quote
 
     @staticmethod
     def _closing_print(bars: Sequence[EqBar]) -> Trade | None:
-        """The last minute of the shown session that traded, as one display print.
-
-        A closed market has no live tape, and an empty tape says nothing about where the
-        session ended. The session's last one-minute bar with volume does: its close and the
-        volume of that minute, stamped with the bar's own time. It is the same reading as the
-        volume-delta print of the live loop (trading over an interval reported as one print),
-        so the side is unknown and the venue is ``bar``, never an exchange. A session known
-        only by its whole-day bar gives none: a day's volume is not a print.
-        """
-        for bar in reversed(bars):
-            if bar.interval != "1m":
-                continue
-            if math.isfinite(bar.close) and bar.close > 0.0 and bar.volume > 0.0:
-                return Trade(
-                    ts_ns=_bar_ts(bar),
-                    price=float(bar.close),
-                    size=float(bar.volume),
-                    side=SIDE_UNKNOWN,
-                    side_src=SIDE_SRC_NA,
-                    venue=_BAR_VENUE,
-                )
-        return None
+        """The last minute of the shown session that traded, as one display print."""
+        return closing_print(bars)
 
     # -- feed protocol ----------------------------------------------------------------
 
@@ -586,7 +592,7 @@ class GlobalEquityFeed(EquityFeed):
             if synth:
                 builder.add_bar(bar)
                 yield builder.book_state(ts, ref)
-            yield BarSample(ts, float(bar.open), float(bar.high), float(bar.low), ref, float(bar.volume))
+            yield self._bar_sample(bar)
             if index % 8 == 7:
                 await asyncio.sleep(0)
 
@@ -596,9 +602,11 @@ class GlobalEquityFeed(EquityFeed):
             self.feed_state = "closed"
             self.next_open_ts = next_open
             if history_only:
-                closing = self._closing_print(warmup)
-                if closing is not None:
-                    yield closing
+                if synth and not builder.has_profile():
+                    async for event in self._last_known_profile(builder, last_bar_ts, now):
+                        yield event
+                async for event in self._closed_session_events(warmup, last_bar_ts, now):
+                    yield event
             yield Marker(
                 ts_ns=last_bar_ts or now,
                 kind="session_break",
@@ -645,8 +653,7 @@ class GlobalEquityFeed(EquityFeed):
                             ts = _bar_ts(bar)
                             if ts > last_bar_ts and builder.add_bar(bar):
                                 last_bar_ts = ts
-                                yield BarSample(ts, float(bar.open), float(bar.high),
-                                                float(bar.low), float(bar.close), float(bar.volume))
+                                yield self._bar_sample(bar)
                     except Exception:  # a stale profile survives a bad refresh
                         logger.warning("world bar refresh failed for %s@%s", self.symbol, self.mic,
                                        exc_info=True)

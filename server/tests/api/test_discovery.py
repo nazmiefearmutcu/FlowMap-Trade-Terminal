@@ -82,7 +82,8 @@ async def test_universe_capabilities_are_honest():
         r = await c.get("/api/universe", params={"q": "AAPL", "market": "equity"})
         entry = next(s for s in r.json()["symbols"] if s["symbol"] == "AAPL")
         assert entry["capability"]["depth"] == "SYNTH"
-        assert entry["capability"]["cvd"] == "na"  # keyless equity: no honest CVD
+        # keyless equity: delta inferred from its minute bars by the tick rule
+        assert entry["capability"]["cvd"] == "inferred"
         r = await c.get("/api/universe", params={"q": "ETHUSDT", "market": "crypto"})
         entry = next(s for s in r.json()["symbols"] if s["symbol"] == "ETHUSDT")
         assert entry["capability"]["cvd"] == "exchange"

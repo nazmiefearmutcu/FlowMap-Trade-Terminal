@@ -72,7 +72,12 @@ class BarSample(msgspec.Struct):
     """Published OHLCV sample for a display overlay, never a received print.
 
     Feed-only input: the session aggregates it into BarColumn and does not
-    append it to tape, infer an aggressor, or record a fabricated Trade.
+    append it to tape or record a fabricated Trade.
+
+    ``buy`` and ``sell`` are the part of ``volume`` a feed attributes to each
+    aggressor side by an inference it states in its capability (the tick
+    rule on consecutive closes, ``cvd: inferred``). Both default to zero: a
+    sample without them has no aggressor split and moves no delta.
     """
 
     ts_ns: int
@@ -81,6 +86,8 @@ class BarSample(msgspec.Struct):
     l: float
     c: float
     volume: float
+    buy: float = 0.0
+    sell: float = 0.0
 
 
 class CandleSample(msgspec.Struct, frozen=True):

@@ -58,6 +58,10 @@ export function OrderFlowPanel({ collapsed, onToggleCollapsed }: OrderFlowPanelP
   const epochs = useFlowMapStore(s => s.epochs);
   const capability = useFlowMapStore(s => s.capability);
   const status = useFlowMapStore(s => s.status);
+  // A closed market's tape is the last session's: its window ends at the session's last
+  // print, as a replay's does, instead of sliding past it on the wall clock.
+  const feedState = useFlowMapStore(s => s.feedState);
+  const frozen = mode === 'replay' || feedState === 'closed';
   useEffect(() => {
     const a = accumulator.current;
     a.reset(); setFlow(null);
@@ -80,12 +84,12 @@ export function OrderFlowPanel({ collapsed, onToggleCollapsed }: OrderFlowPanelP
   useEffect(() => {
     const id = window.setInterval(() => {
       const a = accumulator.current;
-      const next = a.summary(seconds * 1000, performance.now(), mode === 'replay');
+      const next = a.summary(seconds * 1000, performance.now(), frozen);
       setFlow((prev) => (sameFlowSummary(prev, next) ? prev : next));
       setSnap(getSnapshot());
     }, 250);
     return () => window.clearInterval(id);
-  }, [accumulator, mode, seconds]);
+  }, [accumulator, frozen, seconds]);
   const params = epochs.get(snap.book?.epoch ?? -1);
   const depth = flow ? nearbyDepth(snap, params) : null;
   const known = flow ? flow.buy + flow.sell : 0;
@@ -111,7 +115,7 @@ export function OrderFlowPanel({ collapsed, onToggleCollapsed }: OrderFlowPanelP
       </h2>
       <div className="desk-window" role="group" aria-label={t('desk.flowWindow')}>
         {[5, 30, 60].map(n => <button type="button" key={n} aria-pressed={seconds === n} onClick={() => {
-          setSeconds(n); setFlow(accumulator.current.summary(n * 1000, performance.now(), mode === 'replay'));
+          setSeconds(n); setFlow(accumulator.current.summary(n * 1000, performance.now(), frozen));
         }}>{n}{t('unit.s')}</button>)}
       </div>
     </header>

@@ -7,6 +7,52 @@ Unreleased work sits on top of the newest listed commit.
 
 ## [Unreleased]
 
+### Data depth for world markets (Crocodile 0.6.0, 2026-11-29)
+
+- **A closed market fills every table.** Opening a world exchange, a future, a currency pair,
+  an index or a US share while its market is closed now shows the session that ended on every
+  surface, not only on the heatmap: the time-and-sales table lists the session's minutes (one
+  print per minute at its close, with the minute's volume, stamped with the minute's own time,
+  venue `bar`), each with a buy or sell side from the tick rule; the delta pane draws the
+  session's inferred cumulative delta; the order-flow panel keeps the session's last window
+  instead of emptying 30 seconds after opening; and the quote line shows the publisher's closing
+  bid and ask with sizes where it states them (Shanghai, Shenzhen, Korea, Ho Chi Minh, Xetra,
+  Singapore, Warsaw, Dubai and Qatar on 2026-11-29). Nothing is stamped as if it traded now.
+  ([`feeds/session_tape.py`](server/src/flowmap_server/feeds/session_tape.py),
+  [`feeds/global_equity.py`](server/src/flowmap_server/feeds/global_equity.py),
+  [`feeds/equity.py`](server/src/flowmap_server/feeds/equity.py),
+  [`core/session_boot.py`](server/src/flowmap_server/core/session_boot.py),
+  [`ui/OrderFlowPanel.tsx`](client/src/ui/OrderFlowPanel.tsx))
+- **Delta where no exchange states a side.** A `BarSample` can carry the part of its volume the
+  feed attributes to buyers and to sellers (`buy`, `sell`); the grid folds that into the bar's
+  delta. World and asset feeds state `trade_side: inferred` and `cvd: inferred` for their
+  synthetic tier, and the keyless US tier states `cvd: inferred`. Live polled prints are sided by
+  the quote rule where the publisher quotes and by the tick rule otherwise.
+  ([`feeds/base.py`](server/src/flowmap_server/feeds/base.py),
+  [`core/grid.py`](server/src/flowmap_server/core/grid.py))
+- **No more one-line heatmaps.** An instrument known only by its session's figures (a future,
+  bond or index without one-minute bars, a board without a chart) draws its session's range
+  with Crocodile's `session_range_profile` instead of a single level, and a board that states
+  only the previous close draws that one price.
+  ([`feeds/equity_profile.py`](server/src/flowmap_server/feeds/equity_profile.py),
+  [`feeds/asset_markets.py`](server/src/flowmap_server/feeds/asset_markets.py))
+- **Markets open only during their session.** Crocodile 0.6.0 gives every exchange its regular
+  session's opening and closing time; 104 exchanges used to count as open from local midnight to
+  23:00, so a market such as Qatar or Kuwait showed as live in the middle of the night with
+  empty tables.
+- **Real tops of book for US and European shares.** `world-xnas`, `world-xnys` and the London,
+  Paris, Amsterdam, Brussels, Lisbon, Milan, Madrid, Nordic, Dublin and Vienna markets read
+  Cboe's own book (BZX, CXE, BXE) during the session: a top of book with sizes and a tier of
+  `L1`, labelled as Cboe's. Aquis, Malta and Barbados listings now have a price.
+- **The US view's quote line and tape are real during the session.** `equity:` keeps its
+  synthetic volume-at-price heatmap, but its quote line now shows Cboe BZX's best bid and ask with
+  sizes and its tape BZX's own volume between polls, each print sided by the quote rule against
+  BZX's book (venue `cboe_bzx`, a fraction of the consolidated tape); outside the session it falls
+  back to the display-only last price. The keyless tier states `trade_side: inferred`.
+  ([`feeds/session_tape.py`](server/src/flowmap_server/feeds/session_tape.py))
+- **Crocodile 0.6.0.** The vendored engine is `server/vendor/crocodile-0.6.0-py3-none-any.whl`.
+
+
 ## [1.7.1] — 2026-11-20
 
 Release notes: [docs/release-notes-1.7.1.md](docs/release-notes-1.7.1.md).
