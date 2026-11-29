@@ -52,6 +52,14 @@ Unreleased work sits on top of the newest listed commit.
   ([`feeds/session_tape.py`](server/src/flowmap_server/feeds/session_tape.py))
 - **Crocodile 0.6.0.** The vendored engine is `server/vendor/crocodile-0.6.0-py3-none-any.whl`.
 
+### Security (2026-11-29)
+
+- **`cookie` 0.18.3 and `url` 2.5.9 in the desktop shell.** `cargo audit` reported
+  RUSTSEC-2026-0594 (private cookie nonces can repeat in processes that fork, `cookie` 0.18.1)
+  and RUSTSEC-2026-0592 (stack overflow in `Url::origin()` on nested `blob:` URLs, `url` 2.5.8),
+  both published after 1.7.1. `app/src-tauri/Cargo.lock` now locks the fixed versions
+  (`form_urlencoded` 1.2.3 with them).
+
 
 ## [1.7.1] — 2026-11-20
 
