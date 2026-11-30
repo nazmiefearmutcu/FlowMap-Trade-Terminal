@@ -622,10 +622,12 @@ class GlobalEquityFeed(EquityFeed):
                 text=_closed_marker_text(builder.has_profile()),
             )
             return
-        # The tape opens with the session's minutes, as a closed market's does: a book tier's
-        # publisher may state no last price yet (Cboe before its first print of the day).
-        for trade in session_prints(warmup, None, unit=self._unit_ticks()):
-            yield trade
+        # The tape opens with this session's minutes, as a closed market's does: a book tier's
+        # publisher may state no last price yet (Cboe before its first print of the day). An
+        # earlier session's bars open nothing.
+        if self._stale_profile_date(last_bar_ts, now) is None:
+            for trade in session_prints(warmup, None, unit=self._unit_ticks()):
+                yield trade
         bridge = self._delay_bridge_ts(last_bar_ts, now)
         if synth and bridge is not None and builder.has_profile():
             yield builder.book_state(bridge, ref)

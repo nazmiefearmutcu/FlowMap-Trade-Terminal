@@ -422,6 +422,12 @@ class EquityFeed:
             )
             return
 
+        # The tape opens with this session's minutes, as a closed market's does: Cboe BZX's
+        # file adds a print only when it refreshes, about once a minute. An earlier session's
+        # bars (a failed refresh) open nothing.
+        if self._stale_profile_date(last_bar_ts, now) is None:
+            for trade in session_prints(warmup, None, unit=False):
+                yield trade
         try:
             async for ev in self._keyless_live(builder, last_bar_ts, ref):
                 yield ev

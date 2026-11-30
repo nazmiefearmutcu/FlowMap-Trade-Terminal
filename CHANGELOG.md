@@ -16,12 +16,14 @@ Unreleased work sits on top of the newest listed commit.
   An open board that states only a price (Dar es Salaam, Malta) draws that price as one level
   instead of an empty grid.
 - **An open market's tape opens with the session's minutes (2026-11-30).** The time-and-sales
-  table of an open world listing starts with the session's one-minute prints (venue `bar`, sided
+  table of an open world listing, and of a US share on the keyless tier (whose Cboe BZX file adds
+  a print only when it refreshes, about once a minute, verified at the 2026-11-30 open), starts
+  with the session's one-minute prints (venue `bar`, sided
   by the tick rule), as a closed market's already did, so it is not empty while the publisher
   states no last price yet (Cboe Europe before its first print of a share, such as ENEL in Milan).
   The session puts a print stamped inside the warmup bars on the tape only: its volume is already
   in those bars, so the grid's delta does not count it twice, and a feed restart that sends the
-  same minutes again adds nothing.
+  same minutes again adds nothing. An earlier session's bars (a failed refresh) open nothing.
 - **Kuwait has a currency and a second source.** Boursa Kuwait quotes in fils; Crocodile now reads
   `KWF` as the Kuwaiti dinar at scale 3 and maps TradingView's `KSE` code to it.
 - **Crocodile 0.6.0, re-vendored 2026-11-30:** Hong Kong codes reach both publishers under any

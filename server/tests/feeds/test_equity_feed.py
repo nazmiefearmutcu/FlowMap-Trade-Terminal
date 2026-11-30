@@ -824,6 +824,27 @@ async def test_stale_profile_in_rth_withholds_depth_and_names_its_session():
     assert feed.feed_state == "degraded"
 
 
+async def test_an_open_session_tape_opens_with_its_own_minutes():
+    """Cboe BZX's file adds a print about once a minute: the tape is not empty before that, it
+    opens with this session's minutes (venue bar, sided by the tick rule) at their own time."""
+    now = _et_ns(2026, 7, 15, 11, 0)  # Wednesday RTH
+    first = _et_ns(2026, 7, 15, 10, 0)
+    bars = [_flat_bar(first + i * 60 * 10**9, 100.0 + i, 100.0) for i in range(3)]
+    feed = EquityFeed(
+        "AAPL",
+        Config(),
+        now_ns_fn=_StepClock(now, DT_KEYLESS_NS),
+        bars_fn=_make_bars_fn(bars),
+        price_fn=_const_price(150.25),
+        sleep_fn=_nosleep,
+    )
+    events = await _collect(feed, 14)
+    opening = [e for e in events if isinstance(e, Trade) and e.venue == "bar"]
+    assert [t.ts_ns for t in opening] == [_bar_ts(b) for b in bars]
+    assert [t.price for t in opening] == [100.0, 101.0, 102.0]
+    assert all(t.side == SIDE_BUY for t in opening[1:])
+
+
 async def test_keyed_provider_error_is_forwarded_to_the_session():
     from flowmap_server.feeds.base import BoundedFeedQueue
     from flowmap_server.feeds.equity import _FeedEnd
