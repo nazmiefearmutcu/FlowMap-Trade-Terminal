@@ -27,7 +27,12 @@ declares, and only while the exchange calendar says the market is open. A closed
 ``SYNTH`` reading, because what can be drawn then is the last session's volume profile, never a
 book. A book-tier feed draws no synthetic history: its warmup emits the session's real bars for
 the price overlay and nothing into the depth grid, so a real ladder is never shown beside an
-estimated one under one badge.
+estimated one under one badge. A book-tier chain can still answer a listing without a ladder
+(Cboe Europe's files omit some shares, so Volvo B is read from a last-price source): after
+``_LADDERLESS_POLLS_BEFORE_SYNTH`` such answers, with no ladder ever seen, the feed says so in a
+marker, restates its capability as ``SYNTH`` and draws the profile instead of nothing. An open
+``SYNTH`` market with neither bars nor a stated volume (a board that states only a price) draws
+that price as one level, the reading a closed market gets.
 
 Session authority is :func:`crocodile.core.markets.calendar.calendar_for`: the exchange's own
 calendar where the library knows it, otherwise weekdays outside the market's weekend.
@@ -102,6 +107,8 @@ _BOOK_POLL_NS = 5 * 10**9
 # A ladder older than this is not re-asserted as the live book: the publisher stopped answering.
 _BOOK_STALE_NS = 45 * 10**9
 _POLL_FAILURES_BEFORE_NOTICE = 3
+# Answers without a ladder, from a book-tier chain that never showed one, before the profile.
+_LADDERLESS_POLLS_BEFORE_SYNTH = 3
 _MINUTE_NS = 60 * 10**9
 # The chart source runs minutes behind the market. Up to this much of that delay is drawn with
 # the profile as last known; a longer silence is not a delay, and the picture starts cold.
@@ -525,8 +532,9 @@ class GlobalEquityFeed(EquityFeed):
     async def _last_known_profile(
         self, builder: _ProfileBuilder, last_bar_ts: int, now: int
     ) -> AsyncIterator[FeedEvent]:
-        """A closed market with no bars and no session figures: one level at the last known
-        price (the last price, or the previous close when nothing traded), badged SYNTH."""
+        """A market with no bars and no stated session volume (closed, or a board that states
+        only a price): one level at the last known price (the last price, or the previous close
+        when nothing traded), badged SYNTH."""
         snapshot = await self._closing_snapshot()
         price = snapshot.last_known if snapshot is not None else None
         if snapshot is None or price is None or not (math.isfinite(price) and price > 0.0):
@@ -589,8 +597,9 @@ class GlobalEquityFeed(EquityFeed):
             ts = _bar_ts(bar)
             last_bar_ts = max(last_bar_ts, ts)
             ref = float(bar.close)
+            # A book tier keeps the profile too, unshown, for a listing its chain has no ladder for.
+            builder.add_bar(bar)
             if synth:
-                builder.add_bar(bar)
                 yield builder.book_state(ts, ref)
             yield self._bar_sample(bar)
             if index % 8 == 7:
@@ -616,6 +625,9 @@ class GlobalEquityFeed(EquityFeed):
         bridge = self._delay_bridge_ts(last_bar_ts, now)
         if synth and bridge is not None and builder.has_profile():
             yield builder.book_state(bridge, ref)
+        if synth and not builder.has_profile():
+            async for event in self._last_known_profile(builder, last_bar_ts, now):
+                yield event
         async for event in self._world_live(builder, last_bar_ts, ref):
             yield event
 
@@ -633,6 +645,7 @@ class GlobalEquityFeed(EquityFeed):
         book: BookState | None = None
         book_seen_ns = 0
         stale_announced = False
+        ladderless = 0
         try:
             while True:
                 now = self._now_ns()
@@ -688,6 +701,14 @@ class GlobalEquityFeed(EquityFeed):
                             ref = float(reference)
                         if not synth:
                             fresh = self._book_of(snapshot, now)
+                            if fresh is None and book is None:
+                                ladderless += 1
+                                if ladderless >= _LADDERLESS_POLLS_BEFORE_SYNTH:
+                                    synth, poll_ns = True, self._cfg.dt_equity_keyless_ns
+                                    self.capability.update(world_capability(LiveTier.LAST))
+                                    yield Marker(ts_ns=now, kind="gap", text=(
+                                        f"{snapshot.source} states no order book for this "
+                                        "listing: drawing the session's volume profile (SYNTH)"))
                             if fresh is not None:
                                 book, book_seen_ns = fresh, now
                                 bid, ask = snapshot.best_bid, snapshot.best_ask

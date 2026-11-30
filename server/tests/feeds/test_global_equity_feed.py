@@ -581,6 +581,53 @@ async def test_the_synth_loop_reasserts_the_split_at_the_polled_last_price() -> 
     assert np.all(last.ask_px > 150.0)
 
 
+async def test_a_book_tier_answered_without_a_ladder_falls_back_to_the_profile() -> None:
+    # Cboe Europe's files omit some shares: the L1 chain then answers from a last-price source.
+    start = _at(TPE, THU, 9)
+    poll = Script(then=_snap(captured_ns=start, source="tradingview", last=100.0, volume=10.0))
+    feed = _feed(
+        "XTAI", FakeClock(start), _cal(TPE, close=datetime.time(9, 0, 30)),
+        bars=_warm(TPE), poll=poll,
+    )
+    assert feed.capability["depth"] == "L2-snapshot"
+    events, ended = await _run(feed)
+    assert ended
+    gaps = [e for e in events if isinstance(e, Marker) and e.kind == "gap"]
+    assert len(gaps) == 1 and "tradingview states no order book" in gaps[0].text
+    assert feed.capability["depth"] == "SYNTH"
+    after = events[events.index(gaps[0]) :]
+    books = [e for e in after if isinstance(e, BookState)]
+    assert books and all(b.bid_px.size + b.ask_px.size > 0 for b in books)
+    assert not [e for e in events[: events.index(gaps[0])] if isinstance(e, BookState)]
+
+
+async def test_a_book_tier_that_showed_a_ladder_never_falls_back() -> None:
+    start = _at(TPE, THU, 9)
+    ladderless = _snap(captured_ns=start, last=100.0)
+    feed = _feed(
+        "XTAI", FakeClock(start), _cal(TPE, close=datetime.time(9, 0, 30)),
+        bars=_warm(TPE), poll=Script(_book(start), then=ladderless),
+    )
+    events, ended = await _run(feed)
+    assert ended
+    assert not [e for e in events if isinstance(e, Marker) and e.kind == "gap"
+                and "states no order book" in e.text]
+    assert feed.capability["depth"] == "L2-snapshot"
+
+
+async def test_an_open_board_that_states_only_a_price_draws_that_price() -> None:
+    start = _at(IST, THU, 10)
+    poll = Script(then=_snap(mic="XIST", symbol="2330", source="site_x", captured_ns=start,
+                             last=250.0))
+    feed = _feed("XIST", FakeClock(start), _cal(IST, close=datetime.time(10, 0, 10)), poll=poll)
+    events, ended = await _run(feed)
+    assert ended
+    books = [e for e in events if isinstance(e, BookState)]
+    assert books and all(b.bid_px.size + b.ask_px.size > 0 for b in books)
+    prices = np.concatenate([books[0].bid_px, books[0].ask_px])
+    assert np.allclose(prices, 250.0, atol=0.5)
+
+
 async def test_three_failed_polls_yield_exactly_one_gap_marker() -> None:
     start = _at(IST, THU, 9)
     feed = _feed(

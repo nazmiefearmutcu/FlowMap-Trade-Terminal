@@ -594,7 +594,7 @@ dependencies = [
     { name = "yfinance" },
 ]
 wheels = [
-    { filename = "crocodile-0.6.0-py3-none-any.whl", hash = "sha256:18f734699348bb070ee78f9a5c492fa44f4b5596a2fce35a3e31d85fc6a6f960" },
+    { filename = "crocodile-0.6.0-py3-none-any.whl", hash = "sha256:10230aa61a857da27edc10fc376df921971131393f3b38ac4a6a8f7a66187cbd" },
 ]
 
 [package.optional-dependencies]

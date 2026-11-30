@@ -9,6 +9,16 @@ Unreleased work sits on top of the newest listed commit.
 
 ### Data depth for world markets (Crocodile 0.6.0, 2026-11-29)
 
+- **An open market always draws a heatmap (2026-11-30).** A book-tier exchange whose chain
+  answers a listing without a ladder (Cboe Europe's files omit some shares, such as Volvo B in
+  Stockholm) drew no depth at all. After three such answers, with no ladder ever seen, the feed
+  says so in a marker, restates its capability as `SYNTH` and draws the session's volume profile.
+  An open board that states only a price (Dar es Salaam, Malta) draws that price as one level
+  instead of an empty grid.
+- **Crocodile 0.6.0, re-vendored 2026-11-30:** Hong Kong codes reach both publishers under any
+  spelling (`700`, `0700`); Nordic class shares likewise (`VOLV-B`, `VOLV_B`); Tel Aviv and
+  Johannesburg gain TradingView as a second source; Laos, Cayman and Dar es Salaam boards answer
+  again or for the first time. 134 of 172 markets answered the live coverage measurement.
 - **A closed market fills every table.** Opening a world exchange, a future, a currency pair,
   an index or a US share while its market is closed now shows the session that ended on every
   surface, not only on the heatmap: the time-and-sales table lists the session's minutes (one
