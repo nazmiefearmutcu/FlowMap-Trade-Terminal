@@ -47,11 +47,16 @@ const OVERRUN_DEADLINE_MS = 300_000;
 const OVERRUN_SLICE_MS = 20_000;
 const THERMAL_LUMA = 25;
 const MIN_THERMAL_PIXELS = 150;
-// Functional completion allowance for full-ring history on software-rendered CI.
-// This does not change the outer test deadline or any rendering/performance gate.
-const FULL_RING_HISTORY_FUNCTIONAL_TIMEOUT_MS = 150_000;
+// Full-ring history follows progress, like the overrun wait: on software-rendered CI a
+// healthy 512-column load can take longer than any fixed allowance (on 2026-11-29 it was
+// 501 of 512 columns at 147 s, still loading), so the wait fails only when the load stops
+// changing for FULL_RING_HISTORY_STALL_MS or the overall deadline passes. This does not
+// change the outer test deadline or any rendering/performance gate.
+const FULL_RING_HISTORY_SLICE_MS = 20_000;
+const FULL_RING_HISTORY_STALL_MS = 60_000;
+const FULL_RING_HISTORY_DEADLINE_MS = 300_000;
 const HISTORY_OBSERVATION_INTERVAL_MS = 10_000;
-const MAX_HISTORY_OBSERVATIONS = 16; // Reserve the last observation for success.
+const HISTORY_OBSERVATIONS_PER_SLICE = 4; // Reserve the last observation for success.
 const FAILURE_DIAGNOSTIC_TIMEOUT_MS = 1_500;
 
 interface HistoryObservation {
@@ -113,19 +118,50 @@ function observeFullRingHistory(observation: HistoryObservation) {
 async function waitForFullRingHistory(page: Page, stage: 'B' | 'C', target: { start: number; end: number }): Promise<void> {
   const observation: HistoryObservation = {
     stage, ...target, startedAt: Date.now(), nextObservationAt: 0, observations: 0,
-    intervalMs: HISTORY_OBSERVATION_INTERVAL_MS, maxObservations: MAX_HISTORY_OBSERVATIONS,
+    intervalMs: HISTORY_OBSERVATION_INTERVAL_MS, maxObservations: HISTORY_OBSERVATIONS_PER_SLICE,
     failureSnapshot: false,
   };
   const prefix = `FLOWMAP_HISTORY_WAIT ${stage} `;
   const forwardObservation = (message: ConsoleMessage) => {
     if (message.type() === 'info' && message.text().startsWith(prefix)) console.log(message.text());
   };
+  // What the load has done so far: any change is progress (the ring may evict while it fills).
+  const loadState = () => page.evaluate(({ start, end }) => {
+    const r = (window as unknown as { __flowmapLive?: LooseProbe }).__flowmapLive?.renderer;
+    const range = r?.residentRange() ?? null;
+    const covered = range && r ? Math.max(0, Math.min(range.newest, end) - Math.max(range.oldest, r.validFromSeq, start) + 1) : 0;
+    return `${covered}:${r?.validFromSeq ?? ''}:${r?.historyStats().requestCount ?? ''}`;
+  }, target);
   page.on('console', forwardObservation);
   console.log(prefix + JSON.stringify({ event: 'wait-start', ...target, elapsedMs: 0, state: 'awaiting page observation' }));
   try {
-    await page.waitForFunction(observeFullRingHistory, observation, {
-      timeout: FULL_RING_HISTORY_FUNCTIONAL_TIMEOUT_MS,
-    });
+    let state = '';
+    let changedAt = observation.startedAt;
+    for (let slice = 0; ; slice++) {
+      const met = await page
+        .waitForFunction(observeFullRingHistory, { ...observation, observations: slice === 0 ? 0 : 1 }, {
+          timeout: FULL_RING_HISTORY_SLICE_MS,
+        })
+        .then(
+          () => true,
+          (error: unknown) => {
+            if (error instanceof Error && error.name === 'TimeoutError') return false;
+            throw error;
+          },
+        );
+      if (met) return;
+      const now = await loadState();
+      if (now !== state) {
+        state = now;
+        changedAt = Date.now();
+      }
+      if (Date.now() - changedAt > FULL_RING_HISTORY_STALL_MS) {
+        throw new Error(`stage ${stage}: history load unchanged (${state}) for ${FULL_RING_HISTORY_STALL_MS} ms`);
+      }
+      if (Date.now() - observation.startedAt > FULL_RING_HISTORY_DEADLINE_MS) {
+        throw new Error(`stage ${stage}: history load (${state}) incomplete after ${FULL_RING_HISTORY_DEADLINE_MS} ms`);
+      }
+    }
   } catch (error) {
     // Persist the original error before asking a potentially stalled page for state.
     console.error(prefix + JSON.stringify({ event: 'fail', ...target, elapsedMs: Date.now() - observation.startedAt }), error);
@@ -251,9 +287,10 @@ test('deep scroll-back: LRU residency + history backfill + context-loss recovery
     }, THERMAL_LUMA);
 
   // --- Baseline: a full ring follows live without further history requests. --
-  // A warm SIM-DEMO session may need one startup page before its ring fills.
+  // A warm SIM-DEMO session may need one startup page before its ring fills; on CI's
+  // software GL that page alone took over 60 s on 2026-11-29.
   await page.waitForFunction(() => !(window as unknown as { __flowmapLive: LooseProbe }).__flowmapLive
-    .renderer.historyStats().inFlight, undefined, { timeout: 60_000 });
+    .renderer.historyStats().inFlight, undefined, { timeout: 120_000 });
   const baseline = await page.evaluate(() => {
     const r = (window as unknown as { __flowmapLive: LooseProbe }).__flowmapLive.renderer;
     return {

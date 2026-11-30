@@ -144,6 +144,18 @@ test('whole history uses bounded coarse detail without cutting time, price or ol
   });
   expect(before.range!.oldest).toBeGreaterThan(0);
   await waitForOverview(page);
+  // The price fit follows the overview's extrema on the frame after its last bucket lands;
+  // on CI's software GL that frame can come seconds later than the load itself.
+  await expect.poll(() => page.evaluate(async () => {
+    // @ts-expect-error Vite production module
+    const { rowToPrice } = await import('/src/gl/priceScale.ts');
+    const renderer = window.__flowmapLive!.renderer, view = renderer.viewSnapshot;
+    const surface = (renderer as unknown as InspectableRenderer).overviewSurface;
+    const scale = (renderer as unknown as InspectableRenderer).camera.priceScale;
+    const extrema = surface.bars.price.priceRange(Math.floor(view.colOffset / surface.stride), Math.ceil((view.colOffset + view.colScale) / surface.stride));
+    return extrema !== null && rowToPrice(scale, view.rowOffset) <= extrema.low &&
+      rowToPrice(scale, view.rowOffset + view.rowScale) >= extrema.high;
+  }), { timeout: 30_000, message: 'the price frame must fit the whole history\'s extrema' }).toBe(true);
 
   const whole = await page.evaluate(async () => {
     // @ts-expect-error Vite production module
@@ -202,7 +214,8 @@ test('whole history uses bounded coarse detail without cutting time, price or ol
     return { before, after: rowToPrice(scale, after.rowOffset + after.rowScale) - rowToPrice(scale, after.rowOffset) };
   });
   expect(manualPrice.after / manualPrice.before).toBeCloseTo(5, 5);
-  await page.getByTestId('desk-fit').click();
+  // "All" is the whole-history frame; the desk's Fit returns to the live view (checked below).
+  await page.getByTestId('time-window-All').click();
   await waitForOverview(page);
   const fitted = await page.evaluate(async () => {
     // @ts-expect-error Vite production module
@@ -234,7 +247,7 @@ test('whole history uses bounded coarse detail without cutting time, price or ol
   expect(rawRequests[0].end, 'The first page must land directly at the chosen old view').toBe(319);
   expect(rawRequests.every((request: ObservedHistoryRequest) => request.start! >= 32 && request.end! <= 319)).toBe(true);
 
-  await page.getByTestId('desk-fit').click();
+  await page.getByTestId('time-window-All').click();
   await waitForOverview(page);
   const restoredBefore = await page.evaluate(() => {
     const renderer = window.__flowmapLive!.renderer;
@@ -249,6 +262,15 @@ test('whole history uses bounded coarse detail without cutting time, price or ol
   expect(restoredView.colScale, 'context restoration must preserve the full history span').toBeCloseTo(restoredBefore.view.colScale, 6);
   expect(restoredView.colOffset, 'context restoration must preserve the historical time frame').toBeCloseTo(restoredBefore.view.colOffset, 6);
   await waitForOverview(page);
+
+  // The desk's Fit leaves the whole history for the live view: following the newest column
+  // with a window no wider than the raw ring, never the overview.
+  await page.getByTestId('desk-fit').click();
+  await page.waitForFunction(budget => {
+    const renderer = window.__flowmapLive!.renderer, view = renderer.viewSnapshot;
+    return renderer.following && view.colScale <= budget &&
+      view.colOffset + view.colScale >= renderer.newestColSeq - 2;
+  }, RAW_BUDGET, { timeout: 30_000 });
 
   await page.evaluate(() => window.__flowmapLive!.store.getState().connectAndSubscribe('sim', 'OVERVIEW-RESET'));
   await page.waitForFunction(previous => {
