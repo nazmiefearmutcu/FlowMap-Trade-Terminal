@@ -260,7 +260,8 @@ def _book(captured_ns: int, *, prints: tuple[LivePrint, ...] = ()) -> LiveSnapsh
 
 
 def _trades(events: Sequence[FeedEvent]) -> list[Trade]:
-    return [e for e in events if isinstance(e, Trade)]
+    """The live prints: the session's opening minute prints (venue ``bar``) are left out."""
+    return [e for e in events if isinstance(e, Trade) and e.venue != "bar"]
 
 
 def _warm(tz: ZoneInfo, *, close: float = 100.0) -> list[StkBar]:
@@ -421,7 +422,8 @@ async def test_a_book_tier_warmup_yields_only_bar_samples_and_no_depth() -> None
     feed = _feed("XTAI", clock, _cal(TPE, close=datetime.time(9, 0, 3)), bars=bars)
     events, ended = await _run(feed)
     assert ended
-    assert [type(e) for e in events] == [BarSample, BarSample, BarSample, Marker]
+    # The real bars for the price overlay, the tape's opening minutes, and no depth.
+    assert [type(e) for e in events] == [BarSample] * 3 + [Trade] * 3 + [Marker]
     assert not [e for e in events if isinstance(e, BookState)]
 
 
@@ -796,7 +798,7 @@ async def test_the_chart_delay_is_bridged_with_the_profile_as_last_known() -> No
         _bar(_at(IST, THU, 9, 48), 101.0, 101.0, 101.0, 101.0, 30.0),
     ]
     feed = _feed("XIST", clock, _cal(IST), symbol="THYAO", bars=bars)
-    events, _ended = await _run(feed, cap=6)
+    events, _ended = await _run(feed, cap=8)
     books = [e for e in events if isinstance(e, BookState)]
     assert [b.ts_ns for b in books[:3]] == [
         _at(IST, THU, 9, 47),
@@ -920,3 +922,23 @@ def test_a_symbol_the_listing_grammar_refuses_is_a_refused_subscribe() -> None:
     assert GlobalEquityFeed("NOVO-B", "XCSE", Config()).symbol == "NOVO-B"
     # The empty symbol is the directory's capability probe.
     assert GlobalEquityFeed("", "XIST", Config()).symbol == ""
+
+
+async def test_an_open_market_tape_opens_with_the_session_minutes() -> None:
+    # Cboe Europe before its first print of a share: quotes, no last price. The tape is not
+    # empty: it opens with the session's minutes, sided by the tick rule, stamped at each minute.
+    start = _at(TPE, THU, 9, 10)
+    minutes = [_at(TPE, THU, 9, m) for m in range(3)]
+    bars = [_bar(ts, 100.0, 100.5, 99.5, close, 10.0) for ts, close in
+            zip(minutes, (100.0, 100.5, 100.0), strict=True)]
+    feed = _feed("XTAI", FakeClock(start), _cal(TPE, close=datetime.time(9, 10, 3)), bars=bars,
+                 poll=Script(then=_snap(captured_ns=start, bids=((99.5, 5.0),),
+                                         asks=((100.5, 5.0),))))
+    events, ended = await _run(feed)
+    assert ended
+    opening = [e for e in events if isinstance(e, Trade) and e.venue == "bar"]
+    assert [t.ts_ns for t in opening] == minutes
+    assert [t.price for t in opening] == [100.0, 100.5, 100.0]
+    assert [t.side for t in opening[1:]] == [SIDE_BUY, SIDE_SELL]
+    first_live = next(i for i, e in enumerate(events) if isinstance(e, (BookState, BBO)))
+    assert all(events.index(t) < first_live for t in opening)

@@ -520,6 +520,24 @@ def test_broadcast_dedups_boundary_reemitted_columns():
     assert sum(isinstance(m, BarColumn) and m.col_seq == col.col_seq for m in msgs) >= 1
 
 
+def test_a_print_inside_the_warmup_bars_goes_on_the_tape_and_not_into_the_grid():
+    # The world feed opens an open market's tape with the session's minutes; their volume is
+    # already in the warmup bars, so the grid must not count it again, and a restart that sends
+    # the same minutes again adds nothing to the tape.
+    sess = Session("settled", feed=IdleFeed(), grid=_mk_grid(rows=64, ring_columns=128, p0=84.0))
+    sess._equity_warmup_before_ns = 10 * DT
+    minute = Trade(ts_ns=5 * DT, price=100.0, size=10.0, side=SIDE_BUY, side_src=2, venue="bar")
+    sess._on_trade(minute)
+    sess._on_trade(minute)
+    assert [t.ts_ns for t in sess._tape] == [5 * DT]
+    assert sess._grid._cvd_cum == 0.0
+    live = Trade(ts_ns=11 * DT, price=100.0, size=4.0, side=SIDE_BUY,
+                 side_src=SIDE_SRC_EXCHANGE, venue="xnys")
+    sess._on_trade(live)
+    assert [t.ts_ns for t in sess._tape] == [5 * DT, 11 * DT]
+    assert sess._grid._cvd_cum == 4.0
+
+
 # ---------------------------------------------------------------------------
 # 7. Live loop e2e
 

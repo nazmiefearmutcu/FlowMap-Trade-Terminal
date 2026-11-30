@@ -53,11 +53,21 @@ class BookMixin:
         self._broadcast(wire.encode(ev), col=False)
 
     def _on_trade(self, ev: events.Trade) -> None:
+        # A keyless equity print stamped inside the warmup's bars (the world feed opens an
+        # open market's tape with the session's minutes) is already in those bars' volume:
+        # it goes on the tape, never into the grid a second time, and a restart that sends
+        # the same minutes again adds nothing.
+        settled = ev.ts_ns < self._equity_warmup_before_ns
+        if settled and any(
+            t.ts_ns == ev.ts_ns and t.price == ev.price and t.size == ev.size
+            for t in self._tape
+        ):
+            return
         if ev.seq == 0:
             # Stamped once, at ingest: a trade that already carries its
             # seq keeps it, so the same fill is never numbered twice.
             ev = msgspec.structs.replace(ev, seq=self._next_trade_seq())
-        if not isinstance(self._feed, ReplayFeed):
+        if not isinstance(self._feed, ReplayFeed) and not settled:
             self._grid.on_trade(ev.ts_ns, ev.price, ev.size, ev.side)
         self._tape.append(ev)
         self._record(lambda r, t=ev: r.record_trade(t))
