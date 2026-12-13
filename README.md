@@ -1,4 +1,4 @@
-# FlowMap Trade Terminal
+# <img src="docs/media/flowmap-icon.png" width="44" height="44" align="absmiddle" alt=""> FlowMap Trade Terminal
 
 [![CI](https://github.com/nazmiefearmutcu/FlowMap-Trade-Terminal/actions/workflows/ci.yml/badge.svg)](https://github.com/nazmiefearmutcu/FlowMap-Trade-Terminal/actions/workflows/ci.yml)
 
@@ -9,6 +9,10 @@ FlowMap Trade Terminal is a desktop application for studying liquidity and order
 Windows users can also install [FlowMap from Microsoft Store](https://apps.microsoft.com/detail/9nl9c08z47st), which manages updates. For standalone releases older than 1.7.2, install the latest matching desktop package once to enable future [signed updates](SECURITY.md#where-it-connects).
 
 ## What it does
+
+| See the liquidity | Heat line, depth ladder and heat bubble |
+| :---: | :---: |
+| [![FlowMap liquidity heatmap, order flow and depth of market](docs/media/flowmap-cover.png)](docs/media/flowmap-cover.png) | [![How liquidity bands, buy and sell walls and large trades appear in FlowMap](docs/media/flowmap-features.png)](docs/media/flowmap-features.png) |
 
 - Displays bid and ask liquidity with a WebGL2 heatmap, adjustable price and time scales, and sum, bid, ask, or imbalance views.
 - Adds trade bubbles, best bid and offer, VWAP, cumulative volume delta, volume profile, and feed-gap markers.
