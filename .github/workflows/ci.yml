@@ -398,7 +398,7 @@ jobs:
       # pinned to the same version as the locked tauri crate.
       - name: Generate Tauri icon set
         working-directory: app/src-tauri
-        run: npx --yes @tauri-apps/cli@2.11.5 icon ../icons/icon-1024.png
+        run: npx --yes @tauri-apps/cli@2.13.1 icon ../icons/icon-1024.png
 
       # The runner's preinstalled Rust floats, so install the exact toolchain the
       # release builds with through rustup. No new action is added, which keeps the
@@ -448,7 +448,7 @@ jobs:
 
       - name: Generate Tauri icon set
         working-directory: app/src-tauri
-        run: npx --yes @tauri-apps/cli@2.11.5 icon ../icons/icon-1024.png
+        run: npx --yes @tauri-apps/cli@2.13.1 icon ../icons/icon-1024.png
 
       - name: Install the pinned Rust toolchain
         run: |
@@ -493,7 +493,7 @@ jobs:
 
       - name: Generate Tauri icon set
         working-directory: app/src-tauri
-        run: npx --yes @tauri-apps/cli@2.11.5 icon ../icons/icon-1024.png
+        run: npx --yes @tauri-apps/cli@2.13.1 icon ../icons/icon-1024.png
 
       - name: Install the pinned Rust toolchain
         run: |

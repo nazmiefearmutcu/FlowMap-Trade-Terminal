@@ -18,6 +18,13 @@ Contents: [Install](#install) · [First run](#first-run) ·
 
 ## Install
 
+**Language and updates.** On Windows, the display language sets the initial language.
+Turkish uses Turkish and all other languages use English. A choice in Settings takes
+priority. Store installations update through Microsoft Store. Standalone packages
+check GitHub once at launch for a newer version. The request goes to GitHub over
+HTTPS without account, chart or session data. Choose Install and restart to fetch
+and verify the signed package, or Later to keep the current session open.
+
 **Desktop app (recommended).** Download the installer for your platform from the
 [releases page](https://github.com/nazmiefearmutcu/flowmap/releases/latest) —
 macOS (Apple Silicon / Intel), Windows x64 / ARM64, or Linux (deb / AppImage).

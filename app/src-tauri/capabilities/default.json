@@ -9,6 +9,8 @@
     "allow-retry-sidecar",
     "allow-recording-settings",
     "allow-set-recording-enabled",
-    "allow-open-log-folder"
+    "allow-open-log-folder",
+    "allow-check-update",
+    "allow-install-update"
   ]
 }

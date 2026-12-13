@@ -7,6 +7,11 @@ Unreleased work sits on top of the newest listed commit.
 
 ## [Unreleased]
 
+## [1.7.2] — 2026-12-13
+
+- Use the Windows display language on startup when there is no saved language choice. Turkish opens in Turkish and other languages use English.
+- Check for signed desktop updates on startup and offer installation when convenient. Microsoft Store installs stay on the Store update channel.
+
 ## [1.7.1] — 2026-11-20
 
 Release notes: [docs/release-notes-1.7.1.md](docs/release-notes-1.7.1.md).

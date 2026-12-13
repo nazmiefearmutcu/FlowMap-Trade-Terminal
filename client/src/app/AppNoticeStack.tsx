@@ -1,3 +1,4 @@
+import { UpdateNotice } from './UpdateNotice';
 import { useT } from '../i18n/useT';
 import { inDesktopShell } from '../net/sidecarStatus';
 import type { EngineStatus } from './useEngineStatus';
@@ -52,6 +53,7 @@ export function AppNoticeStack({ engine, recordingDegraded, overviewDegraded, si
           <span>{t('banner.overviewDegraded')}</span>
         </div>
       )}
+      <UpdateNotice />
       {simActive && (
         <span className="app-notice app-notice--sim" data-testid="sim-badge">{t('app.simBadge')}</span>
       )}

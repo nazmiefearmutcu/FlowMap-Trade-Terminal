@@ -7,6 +7,8 @@ const APP_COMMANDS: &[&str] = &[
     "recording_settings",
     "set_recording_enabled",
     "open_log_folder",
+    "check_update",
+    "install_update",
 ];
 
 fn main() {

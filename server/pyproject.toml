@@ -1,6 +1,6 @@
 [project]
 name = "flowmap-server"
-version = "1.7.1"
+version = "1.7.2"
 requires-python = ">=3.13"
 # Supported installer: uv, using the committed uv.lock (it pins the crocodile
 # engine by sha256). The floors below are minimums, not ceilings: a plain pip
@@ -48,6 +48,9 @@ crocodile = { path = "vendor/crocodile-0.5.0-py3-none-any.whl" }
 # the lock was resolved (2026-11-08), i.e. on or before 2026-10-25. mypy-extensions
 # 1.2.0 and coverage 7.17.1 and later were published after that. Neither is shipped.
 [tool.uv]
+# ccxt uses stdlib json when the optional native accelerator is absent.
+# No patched orjson release is available for PYSEC-2026-4403 through 4406.
+exclude-dependencies = ["orjson"]
 constraint-dependencies = ["mypy-extensions<=1.1.0", "coverage<=7.17.0"]
 
 # Static type gate. Scoped to the packages whose typing this gate owns: the

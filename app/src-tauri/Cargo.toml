@@ -1,6 +1,6 @@
 [package]
 name = "flowmap"
-version = "1.7.1"
+version = "1.7.2"
 description = "FlowMap — dual-market order-flow terminal"
 authors = ["nazmiefearmutcu"]
 license = "Apache-2.0"
@@ -20,6 +20,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # Session token entropy. Already in the tree via tauri.
 getrandom = "0.3"
+tauri-plugin-updater = "=2.14.1"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

@@ -108,38 +108,43 @@ export function getLocale(): Locale {
   return current;
 }
 
-/** Switch locale, persist, and notify subscribers. */
+/** A click also pins the currently detected language across Windows changes. */
 export function setLocale(locale: Locale): void {
-  const next = isLocale(locale) ? locale : DEFAULT_LOCALE;
-  if (next !== current) {
-    current = next;
-    syncDocumentLang(next);
-    try {
-      localStorage.setItem(LOCALE_STORAGE_KEY, next);
-    } catch {
-      /* quota / private mode — locale stays session-local */
-    }
-    notify();
+  if (!isLocale(locale)) return;
+  try {
+    localStorage.setItem(LOCALE_STORAGE_KEY, locale);
+  } catch {
+    /* storage unavailable — switch for this session */
+  }
+  applyLocale(locale);
+}
+
+function applyLocale(next: Locale): Locale {
+  const changed = next !== current;
+  current = next;
+  syncDocumentLang(next);
+  if (changed) notify();
+  return current;
+}
+
+declare global {
+  interface Window {
+    __FLOWMAP_WINDOWS_LOCALE__?: Locale;
   }
 }
 
-/**
- * Boot call: restore the persisted locale. Safe to call repeatedly.
- * (No navigator sniffing: the app starts in English until the user picks a
- * language in Settings, which calls setLocale.)
- */
+/** The shell supplies the display language before first render. Only a
+ * deliberate selection is persisted, so detection can follow Windows. */
 export function initLocale(): Locale {
+  let stored: string | null = null;
   try {
-    const stored = localStorage.getItem(LOCALE_STORAGE_KEY);
-    if (isLocale(stored)) {
-      current = stored;
-      notify();
-    }
+    stored = localStorage.getItem(LOCALE_STORAGE_KEY);
   } catch {
-    /* storage unavailable — keep default */
+    /* detection also works when the profile cannot be read */
   }
-  syncDocumentLang(current);
-  return current;
+  const detected = typeof window !== 'undefined' && window.__FLOWMAP_WINDOWS_LOCALE__ === 'tr'
+    ? 'tr' : DEFAULT_LOCALE;
+  return applyLocale(isLocale(stored) ? stored : detected);
 }
 
 /** Subscribe to locale changes; returns an unsubscriber. */

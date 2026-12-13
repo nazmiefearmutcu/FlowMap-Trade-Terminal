@@ -64,7 +64,7 @@ export function SettingsAppearanceSection({
   };
   return (
     <>
-      {/* language picker (i18n shell: EN default + TR). useT() above makes
+      {/* language picker (overrides the Windows display language). useT() above makes
           the whole drawer re-render the moment setLocale lands. */}
       <div className="setting">
         <span className="setting__label">{t('settings.language')}</span>

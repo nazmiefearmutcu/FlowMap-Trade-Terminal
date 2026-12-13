@@ -40,6 +40,7 @@ mod redact;
 mod server_log;
 mod sidecar;
 mod supervisor;
+mod updates;
 mod window_state;
 
 use std::fs::{self, OpenOptions};
@@ -420,7 +421,11 @@ fn open_log_folder(paths: State<'_, ShellPaths>) -> Result<(), String> {
 
 fn main() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(updates::Pending::default())
         .invoke_handler(tauri::generate_handler![
+            updates::check_update,
+            updates::install_update,
             sidecar_status,
             retry_sidecar,
             recording_settings,
@@ -547,6 +552,10 @@ fn setup_shell(app: &mut tauri::App) {
     );
     if let Some(token) = &token {
         init.push_str(&format!(" window.__FLOWMAP_SESSION_TOKEN__ = \"{token}\";"));
+    }
+    #[cfg(windows)]
+    if !benchmark && lang == Lang::Tr {
+        init.push_str(" window.__FLOWMAP_WINDOWS_LOCALE__ = 'tr';");
     }
     open_main_window(app, lang, benchmark, &data_dir, &init);
 }

@@ -24,6 +24,7 @@ import { tr } from './tr';
 
 afterEach(() => {
   setLocale('en');
+  delete window.__FLOWMAP_WINDOWS_LOCALE__;
   localStorage.clear();
   vi.restoreAllMocks();
 });
@@ -125,10 +126,37 @@ describe('locale state', () => {
     localStorage.setItem(LOCALE_STORAGE_KEY, 'tr');
     expect(initLocale()).toBe('tr');
     localStorage.setItem(LOCALE_STORAGE_KEY, 'klingon');
-    expect(initLocale()).toBe('tr'); // stays on current; garbage not applied
+    expect(initLocale()).toBe('en'); // invalid preference falls back to detection
     localStorage.removeItem(LOCALE_STORAGE_KEY);
     setLocale('en');
     expect(initLocale()).toBe('en');
+  });
+
+  it('follows the Windows display language without saving a preference', () => {
+    window.__FLOWMAP_WINDOWS_LOCALE__ = 'tr';
+    expect(initLocale()).toBe('tr');
+    expect(document.documentElement.lang).toBe('tr');
+    expect(localStorage.getItem(LOCALE_STORAGE_KEY)).toBeNull();
+    delete window.__FLOWMAP_WINDOWS_LOCALE__;
+    expect(initLocale()).toBe('en');
+    expect(document.documentElement.lang).toBe('en');
+  });
+
+  it.each(['en', 'tr'] as const)('pins a click on the detected language %s', (locale) => {
+    window.__FLOWMAP_WINDOWS_LOCALE__ = locale;
+    initLocale();
+    setLocale(locale);
+    window.__FLOWMAP_WINDOWS_LOCALE__ = locale === 'tr' ? 'en' : 'tr';
+    expect(initLocale()).toBe(locale);
+    expect(localStorage.getItem(LOCALE_STORAGE_KEY)).toBe(locale);
+  });
+
+  it('uses Turkish Windows with an unreadable or invalid preference', () => {
+    window.__FLOWMAP_WINDOWS_LOCALE__ = 'tr';
+    localStorage.setItem(LOCALE_STORAGE_KEY, 'xx');
+    expect(initLocale()).toBe('tr');
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('blocked'); });
+    expect(initLocale()).toBe('tr');
   });
 
   it('survives blocked localStorage', () => {

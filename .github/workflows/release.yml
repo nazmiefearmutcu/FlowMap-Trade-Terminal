@@ -274,10 +274,10 @@ jobs:
 
       - name: Install Tauri CLI (cargo-tauri)
         # Pinned to the exact crate version whose npm twin CI uses
-        # (@tauri-apps/cli@2.11.5, ci.yml shell job) and that Cargo.lock locks
-        # (tauri 2.11.5). An unpinned ^2.0 would let a future bad 2.x release
+        # (@tauri-apps/cli@2.13.1, ci.yml shell job) and that Cargo.lock locks
+        # (tauri 2.13.1). An unpinned ^2.0 would let a future bad 2.x release
         # change how an old tag rebuilds.
-        run: cargo install tauri-cli --version "2.11.5" --locked
+        run: cargo install tauri-cli --version "2.13.1" --locked
 
       - name: Verify Cargo.lock is current
         working-directory: app/src-tauri
@@ -531,7 +531,14 @@ jobs:
           set -euo pipefail
           B="app/src-tauri/target/release/bundle"
           case "$KIND" in
-            macos)   FILES=$(ls "$B"/dmg/*.dmg) ;;
+            macos)
+              FILES=$(ls "$B"/dmg/*.dmg)
+              if [ -n "$TAG" ]; then
+                archive="${FILES%.dmg}.app.tar.gz"
+                COPYFILE_DISABLE=1 tar -czf "$archive" -C "$B/macos" FlowMap.app
+                FILES="$FILES"$'\n'"$archive"
+              fi
+              ;;
             windows) FILES=$(ls "$B"/msi/*.msi "$B"/nsis/*-setup.exe) ;;
             # Both Linux installers are required; a missing one fails here.
             linux)   FILES=$(ls "$B"/deb/*.deb "$B"/appimage/*.AppImage) ;;
@@ -635,6 +642,16 @@ jobs:
           cp LICENSE NOTICE client/src/assets/fonts/LICENSE-inter.txt \
             client/src/assets/fonts/LICENSE-jetbrains-mono.txt client/src/assets/fonts/LICENSE-pixelify-sans.txt stage/
           ls -l stage
+
+      - name: Install the locked Tauri signer
+        run: npm ci --prefix scripts/updater --ignore-scripts --no-audit --no-fund
+
+      - name: Sign native updates and build the version-bound manifest
+        env:
+          TAG: ${{ needs.prepare.outputs.tag }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.FLOWMAP_UPDATER_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.FLOWMAP_UPDATER_PASSWORD }}
+        run: python3 scripts/sign_updates.py
 
       # Signs a SLSA provenance statement for every installer BEFORE it is
       # uploaded, so the digest in the attestation is the digest of the file the

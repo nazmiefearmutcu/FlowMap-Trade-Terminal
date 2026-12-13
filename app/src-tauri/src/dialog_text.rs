@@ -5,7 +5,7 @@
 #[cfg(target_os = "macos")]
 use std::process::Command;
 #[cfg(windows)]
-use windows::Win32::Globalization::GetUserDefaultLocaleName;
+use windows::Win32::Globalization::GetUserDefaultUILanguage;
 
 /// Interface language of native dialogs. Taken from the OS locale because the
 /// shell cannot read the webview's own language setting.
@@ -81,9 +81,14 @@ pub(crate) fn text(lang: Lang, key: Key) -> &'static str {
 
 #[cfg(windows)]
 pub(crate) fn detect_lang() -> Lang {
-    let mut buf = [0u16; 85];
-    let len = unsafe { GetUserDefaultLocaleName(&mut buf) };
-    if len > 1 && String::from_utf16_lossy(&buf[..len as usize - 1]).starts_with("tr") {
+    // Windows display language, independent of regional formats or location.
+    windows_ui_lang(unsafe { GetUserDefaultUILanguage() })
+}
+
+#[cfg(any(windows, test))]
+fn windows_ui_lang(id: u16) -> Lang {
+    // PRIMARYLANGID is the low ten bits of a LANGID. LANG_TURKISH = 0x1f.
+    if id & 0x03ff == 0x1f {
         Lang::Tr
     } else {
         Lang::En
@@ -137,6 +142,14 @@ pub(crate) fn lang_from_env() -> Lang {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn display_language_uses_turkish_only_for_turkish() {
+        assert_eq!(windows_ui_lang(0x041f), Lang::Tr);
+        for id in [0, 0x0409, 0x0407, 0x0411, 0x042c] {
+            assert_eq!(windows_ui_lang(id), Lang::En);
+        }
+    }
 
     const ALL_KEYS: [Key; 14] = [
         Key::FailedTitle,
