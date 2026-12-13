@@ -26,7 +26,7 @@ HTTPS without account, chart or session data. Choose Install and restart to fetc
 and verify the signed package, or Later to keep the current session open.
 
 **Desktop app (recommended).** Download the installer for your platform from the
-[releases page](https://github.com/nazmiefearmutcu/flowmap/releases/latest) —
+[releases page](https://github.com/nazmiefearmutcu/FlowMap-Trade-Terminal/releases/latest) —
 macOS (Apple Silicon / Intel), Windows x64 / ARM64, or Linux (deb / AppImage).
 Installers are self-contained: they bundle the client and a private Python
 runtime, so nothing else needs to be installed. Nothing is fetched at first run,
@@ -34,7 +34,7 @@ with one exception: on Windows, the installer fetches Microsoft's WebView2 runti
 when the machine does not have it (see
 [SECURITY.md](../SECURITY.md#what-is-in-the-installer)). They are **unsigned**;
 verify the download with the SLSA build-provenance attestation
-(`gh attestation verify <file> -R nazmiefearmutcu/flowmap`) or the `SHA256SUMS`
+(`gh attestation verify <file> -R nazmiefearmutcu/FlowMap-Trade-Terminal`) or the `SHA256SUMS`
 asset before bypassing the OS warning. The exact steps are in
 [SECURITY.md](../SECURITY.md).
 

@@ -1,13 +1,9 @@
 # Security
 
-FlowMap ships **installers that are not yet signed** — an Apple Developer ID and a Windows
-publisher certificate are planned but not in place. So your OS will warn you, and it is
-right to: an unsigned binary from an unknown developer is, on its face, indistinguishable
-from malware. "The source is open" is not an answer, because the source is not what you
-downloaded.
-
-This file is the answer. Everything below is checkable — by you, without trusting the
-maintainer.
+Microsoft signs Store packages. The standalone installers on GitHub lack Apple
+Developer ID and Windows Authenticode certificates, so your operating system may
+show a warning. Verify your download before opening it. The in-app updater
+performs its own signature check for subsequent updates.
 
 ## Verify what you downloaded
 
@@ -19,7 +15,7 @@ publicly; nothing on the release page can forge it.
 
 ```bash
 # needs the GitHub CLI: https://cli.github.com
-gh attestation verify ~/Downloads/<the-file-you-downloaded> -R nazmiefearmutcu/flowmap
+gh attestation verify ~/Downloads/<the-file-you-downloaded> -R nazmiefearmutcu/FlowMap-Trade-Terminal
 ```
 
 A pass prints the workflow and commit that produced the file. **A failure means the file did
@@ -74,7 +70,7 @@ no funds, and has no code path that could.
 | Wallets, private keys, seed phrases | **Never asked for, no code to accept them** |
 | Trading / withdrawal API keys | **Never asked for.** The optional keys below are read-only *market data* keys |
 | Telemetry, analytics, crash reporting | **None.** No SDK, no beacon, no first-run ping |
-| Auto-updater | **None.** The Tauri build enables no updater or shell plugin — an update is a download you initiate |
+| Updates | Microsoft Store manages MSIX installations. From 1.7.2, standalone installers check GitHub at startup and ask before downloading an update. |
 | Network listener | `127.0.0.1` only, on port `8720` in source runs; the installed app picks a free loopback port at each launch. Any non-loopback `FLOWMAP_HOST` is rejected with `ValueError` at startup ([`server/src/flowmap_server/config.py`](server/src/flowmap_server/config.py)), not silently accepted |
 | Host header | Only loopback names are served: `127.0.0.1`, `localhost` and `[::1]`, with an optional port. Anything else gets HTTP 400 (WebSocket close 4400), which blocks DNS rebinding |
 | Session token (installed app) | A 32-byte random token is generated at each launch and required on every request (except the health probe and CORS preflight) and on every WebSocket connection (see below) |
@@ -150,7 +146,20 @@ dev server is not under this policy, because it is not the packaged app.
 
 ## Where it connects
 
-Outbound traffic is market data. It comes from three paths, and only the first needs a subscription:
+The standalone desktop shell checks GitHub Releases over HTTPS for
+`FlowMap_latest.json` once at startup. GitHub and its release asset hosts receive
+ordinary request metadata, including your IP address. The request carries no
+symbols, account details, recordings or local session token. You can defer the
+update and keep your session open. Store packages skip this check.
+
+When you choose **Install and restart**, the shell downloads the matching package
+from this repository's release. The Tauri updater checks the package signature
+and signed version against the embedded public key and advertised version.
+The updater key is separate from the operating system's publisher certificates
+and GitHub's build attestations. See [the updater](app/src-tauri/src/updates.rs)
+and [the release signer](scripts/sign_updates.py).
+
+Market data uses three paths. Only the first needs a subscription.
 
 - **A subscribed feed** contacts the hosts in its row of the table below while the session runs.
 - **Display quotes and movers** need no subscription. The watchlist rows, the background alert monitor
@@ -279,7 +288,7 @@ Two items below are deliberate trade-offs. Both are documented so that they are 
 
 ## Reporting a vulnerability
 
-Please report privately. Open a [private security advisory](https://github.com/nazmiefearmutcu/flowmap/security/advisories/new)
+Please report privately. Open a [private security advisory](https://github.com/nazmiefearmutcu/FlowMap-Trade-Terminal/security/advisories/new)
 on the repository — that keeps the report non-public until there is a fix. Please do not open a
 public issue for a vulnerability. Include what you ran, what you observed, and how to reproduce it.
 

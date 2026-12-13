@@ -21,7 +21,7 @@ The i18n module (`client/src/i18n/`) ships two tables, `en.ts` and `tr.ts`, and 
 
 ## Stored preferences
 
-- Locale: `localStorage` key `flowmap.locale` (`en` or `tr`), restored by `initLocale()` at boot from `client/src/main.tsx`.
+- Locale: `localStorage` key `flowmap.locale` (`en` or `tr`), restored by `initLocale()` at boot from `client/src/main.tsx`. Without an explicit choice, the Windows shell supplies Turkish when the display language is Turkish. All other cases default to English. Only an explicit language selection writes a preference.
 - Clock time zone: `flowmap.timeZone` (`local`, `utc` or `exchange`), restored when `format.ts` loads.
 
 ## Adding a string

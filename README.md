@@ -1,10 +1,12 @@
 # FlowMap Trade Terminal
 
-[![CI](https://github.com/nazmiefearmutcu/flowmap/actions/workflows/ci.yml/badge.svg)](https://github.com/nazmiefearmutcu/flowmap/actions/workflows/ci.yml)
+[![CI](https://github.com/nazmiefearmutcu/FlowMap-Trade-Terminal/actions/workflows/ci.yml/badge.svg)](https://github.com/nazmiefearmutcu/FlowMap-Trade-Terminal/actions/workflows/ci.yml)
 
 FlowMap Trade Terminal is a desktop application for studying liquidity and order flow in crypto and equities: the US market and, one exchange at a time, about 130 stock exchanges worldwide, plus futures, currency pairs, indices and government bonds. It combines a live liquidity heatmap, a depth-of-market ladder, time and sales, and recorded-session replay. It reads market data and supports visual analysis; it does not place orders or hold funds.
 
-[Download releases](https://github.com/nazmiefearmutcu/flowmap/releases/latest) · [User guide](docs/user-guide.md) · [Architecture](docs/architecture.md)
+[Download releases](https://github.com/nazmiefearmutcu/FlowMap-Trade-Terminal/releases/latest) · [User guide](docs/user-guide.md) · [Architecture](docs/architecture.md)
+
+Windows users can also install [FlowMap from Microsoft Store](https://apps.microsoft.com/detail/9nl9c08z47st), which manages updates. For standalone releases older than 1.7.2, install the latest matching desktop package once to enable future [signed updates](SECURITY.md#where-it-connects).
 
 ## What it does
 
