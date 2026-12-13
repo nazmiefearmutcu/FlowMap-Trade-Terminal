@@ -18,17 +18,17 @@ Windows users can also install [FlowMap from Microsoft Store](https://apps.micro
 - Exports chart images and finalized depth columns as CSV or JSON.
 - Runs in a Tauri desktop shell or as a local browser client. The interface supports English and Turkish, themes, and keyboard controls. Settings > Keyboard can turn off the single-key shortcuts; Ctrl and Cmd chords and the arrow keys keep working. Its typefaces are bundled, so the client loads nothing from the web. Settings > About and legal shows the version, the licence and the data-source attribution.
 
-### Live market example
+### Market examples
 
-![Annotated live SANDUSDT heatmap showing a sell wall and selling pressure](docs/media/sandusdt-real-life-example.png)
+| Live market example | Sixteen-hour view | Live price tracking |
+| :---: | :---: | :---: |
+| [![SANDUSDT sell wall and selling pressure marked on a live heatmap](docs/media/sandusdt-real-life-example.png)](docs/media/sandusdt-real-life-example.png) | [![Sixteen hours of recorded SANDUSDT liquidity and price action](docs/media/ultra-wide-16-hours.png)](docs/media/ultra-wide-16-hours.png) | [![Animated BTCUSDT heatmap with live price tracking, order book and trade tape](docs/media/live-price-tracking.gif)](docs/media/live-price-tracking.gif) |
 
-### Sixteen-hour view
+### BTCUSDT workspaces
 
-![Wide SANDUSDT heatmap covering sixteen hours of recorded market data](docs/media/ultra-wide-16-hours.png)
-
-### Live price tracking
-
-![Animated BTCUSDT heatmap showing live price tracking alongside the order book and trade tape](docs/media/live-price-tracking.gif)
+| Order Flow | Analysis | Focus |
+| :---: | :---: | :---: |
+| [![Sand-colored BTCUSDT heatmap with trade bubbles and order flow](docs/media/btcusdt-sand.png)](docs/media/btcusdt-sand.png) | [![Green BTCUSDT heatmap with liquidity profile, depth ladder and cumulative volume delta](docs/media/btcusdt-green.png)](docs/media/btcusdt-green.png) | [![Light blue BTCUSDT heatmap with volume bars and the side panel hidden](docs/media/btcusdt-blue.png)](docs/media/btcusdt-blue.png) |
 
 ## Market data and its limits
 
