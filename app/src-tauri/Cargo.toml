@@ -2,7 +2,7 @@
 name = "flowmap"
 version = "1.7.2"
 description = "FlowMap — dual-market order-flow terminal"
-authors = ["nazmiefearmutcu"]
+authors = ["Entropiy"]
 license = "Apache-2.0"
 repository = "https://github.com/nazmiefearmutcu/flowmap"
 edition = "2021"
