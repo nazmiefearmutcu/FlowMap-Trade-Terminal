@@ -27,8 +27,8 @@
       "app"
     ],
     "category": "Finance",
-    "publisher": "Nazmi Efe Armutcu",
-    "copyright": "Copyright 2026 Nazmi Efe Armutcu",
+    "publisher": "Entropiy",
+    "copyright": "Copyright 2026 Entropiy",
     "homepage": "https://github.com/nazmiefearmutcu/flowmap",
     "shortDescription": "FlowMap dual-market order-flow terminal",
     "longDescription": "FlowMap is a dual-market order-flow terminal. It runs its market-data server on this computer, and the window talks to that server over the loopback interface only.",
