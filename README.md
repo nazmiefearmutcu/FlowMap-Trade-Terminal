@@ -192,6 +192,6 @@ minimum-hardware qualification is NOT QUALIFIED.
 |---|---|
 | Windows (benchmark) | AMD Ryzen 7 PRO 5750G, Radeon R7 200 (Oland), 32 GiB RAM. Status: NOT QUALIFIED for the minimum above |
 
-Copyright 2026 Nazmi Efe Armutcu. Created by Aylin (Nazmi Efe Armutcu). Third-party components and
+Copyright 2026 Entropiy. Created by Aylin (Entropiy). Third-party components and
 their licences are listed in [NOTICE](NOTICE). Each release also attaches `THIRD-PARTY-NOTICES.txt`,
 with one section per installer target, named by its Rust target triple, for the Python distributions in that platform's bundled runtime, and shared sections for the production client packages and the Rust crates of the desktop shell, each with the licence it declares.
